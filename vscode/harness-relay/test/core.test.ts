@@ -43,7 +43,7 @@ const PLAN = `# Piano
 | T006 | strano | - | a | b | c | d |
 `;
 
-test("piano: righe valide, malformate, pronti e in attesa", () => {
+test("plan: valid and malformed rows, ready and waiting", () => {
   const t = parsePlan(PLAN);
   assert.deepEqual(t.map((x) => x.id), ["T001", "T002", "T003", "T004", "T005"]);
   assert.deepEqual(t[2].deps, ["T001", "T002"]);
@@ -56,7 +56,7 @@ test("piano: righe valide, malformate, pronti e in attesa", () => {
   assert.equal(s.review.length, 1);
 });
 
-test("relay: ok, non attivo, errore, JSON non valido", () => {
+test("relay: ok, not active, error, invalid JSON", () => {
   const json = JSON.stringify({ holder: "claude-code", reason: "r", since: 5, last_event: "e", claude_used_5h: 87, claude_used_7d: 38,
     claude_exhausted_until: null, yield_requested_at: null,
     antigravity: { state: "low", windows: { "5h": 1.0, weekly: 0.138 }, resets: { "5h": 10, weekly: 20 } } });
@@ -77,21 +77,21 @@ test("relay: ok, non attivo, errore, JSON non valido", () => {
   assert.equal(parseCopilotUsage("{}"), null);
 });
 
-test("segni di quota: futuri vs passati", () => {
+test("quota marks: future vs past", () => {
   assert.deepEqual(parseQuotaSign("antigravity__claude-opus", "200\n", 100), { harness: "antigravity", model: "claude-opus", until: 200 });
   assert.equal(parseQuotaSign("antigravity__m", "50", 100), null);
   assert.equal(parseQuotaSign("senzaseparatore", "200", 100), null);
   assert.equal(parseQuotaSign("a__m", "abc", 100), null);
 });
 
-test("log: ultime N righe, dalla più recente", () => {
+test("log: last N lines, most recent first", () => {
   const l = lastLogLines("t1 a\nt2 b\n\nt3 c d\n", 2);
   assert.deepEqual(l, [{ time: "t3", text: "c d" }, { time: "t2", text: "b" }]);
   assert.equal(parseEffort("# x\nEffort: M\n"), "M");
   assert.equal(parseEffort("niente"), null);
 });
 
-test("escapeHtml e validazione id", () => {
+test("escapeHtml and id validation", () => {
   assert.equal(escapeHtml(`<a href="x">&'</a>`), "&lt;a href=&quot;x&quot;&gt;&amp;&#39;&lt;/a&gt;");
   assert.equal(escapeHtml(undefined), "");
   assert.equal(isValidTaskId("T007"), true);
@@ -100,11 +100,11 @@ test("escapeHtml e validazione id", () => {
   assert.equal(briefPath("/r/.git", "T007"), "/r/.git/agents/relay/tasks/T007.md");
 });
 
-test("durate relative", () => {
-  assert.equal(formatRelative(1000 + 25 * 60, 1000), "tra 25 min");
-  assert.equal(formatRelative(1000 - 3 * 3600, 1000), "3 h fa");
-  assert.equal(formatRelative(1010, 1000), "ora");
-  assert.equal(formatRelative(1000 + 3 * 86400, 1000), "tra 3 g");
+test("relative durations", () => {
+  assert.equal(formatRelative(1000 + 25 * 60, 1000), "in 25 min");
+  assert.equal(formatRelative(1000 - 3 * 3600, 1000), "3 h ago");
+  assert.equal(formatRelative(1010, 1000), "now");
+  assert.equal(formatRelative(1000 + 3 * 86400, 1000), "in 3 d");
 });
 
 test("remote: URL, remote -v, log, autori", () => {
@@ -130,11 +130,11 @@ test("remote: branch, ls-remote, maintainer, classificazione", () => {
   assert.deepEqual(parseMaintainers(md), ["Andrea Rossi", "Bea"]);
   assert.deepEqual(parseMaintainers("# niente"), []);
   assert.equal(classifySharing(["a"], 0, 0).shared, true);
-  assert.equal(classifySharing([], 1, 2).reason, "autori diversi sul remote");
-  assert.deepEqual(classifySharing([], 0, 0), { shared: false, reason: "nessun remote" });
+  assert.equal(classifySharing([], 1, 2).reason, "different authors on the remote");
+  assert.deepEqual(classifySharing([], 0, 0), { shared: false, reason: "no remote" });
 });
 
-test("render: dati non fidati scappati", () => {
+test("render: untrusted data escaped", () => {
   const evil = `<img src=x onerror=alert(1)>`;
   const s = {
     now: 1000, top: "/t", common: "/c",
@@ -149,22 +149,22 @@ test("render: dati non fidati scappati", () => {
   const html = renderBody(s, { nonce: "n", cspSource: "c", check: null, checking: false });
   assert.ok(!html.includes("<img"));
   assert.ok(html.includes("&lt;img"));
-  assert.ok(html.includes("relay non attivo"));
+  assert.ok(html.includes("relay not active"));
 });
 
-test("copilot: 429 nel log e attesa recente", () => {
+test("copilot: 429 in the log and recent wait", () => {
   assert.equal(copilotRateLimited("Last error: 429 All credentials ... are cooling down"), true);
   assert.equal(copilotRateLimited("The worktree is clean and ready for review."), false);
   const s = {
     now: 10_000, relay: fail("x"), quotaSigns: ok([]), plan: fail("x"),
     copilotBlocked: ok({ at: 10_000 - 600, log: "copilot-1.log" }),
   } as unknown as Snapshot;
-  assert.ok(computeWaits(s).some((w) => w.text.includes("Copilot fermo") && !w.blocking));
+  assert.ok(computeWaits(s).some((w) => w.text.includes("Copilot stopped") && !w.blocking));
   const old = { ...s, copilotBlocked: ok({ at: 10_000 - 7 * 3600, log: "copilot-1.log" }) } as Snapshot;
   assert.ok(!computeWaits(old).some((w) => w.text.includes("Copilot")));
 });
 
-test("barra di stato: Antigravity mostra la finestra più stretta", () => {
+test("status bar: Antigravity shows the tighter window", () => {
   const [relay] = [parseRelayOutput(JSON.stringify({
     holder: "claude-code", claude_used_5h: 87, claude_used_7d: 38,
     antigravity: { windows: { "5h": 1.0, weekly: 0.14 }, resets: { "5h": 1, weekly: 2 } },
@@ -174,11 +174,11 @@ test("barra di stato: Antigravity mostra la finestra più stretta", () => {
     quotaSigns: ok([]), plan: fail("x"),
   } as unknown as Snapshot;
   const sb = statusBar(s);
-  assert.match(sb.text, /Claude usata 87% · AG residua 14% · claude-code/);
+  assert.match(sb.text, /Claude used 87% · AG remaining 14% · claude-code/);
   assert.equal(sb.warn, true);
 });
 
-test("piano: individua i task pronti in parallelo per file disgiunti", () => {
+test("plan: finds ready tasks that can run in parallel on disjoint files", () => {
   const md = [
     "| T1 | in-progress | - | standard | `ap/web/app.py`, `ap/web/templates/a.html` | - | Attivo |",
     "| T2 | todo | - | standard | `ap/web/static/grafo.js`, `ap/web/queries.py` | - | Disgiunto |",

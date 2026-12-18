@@ -3,7 +3,7 @@ export interface LogLine {
   text: string;
 }
 
-/** Ultime `max` righe `<ISO> <testo>`, dalla più recente. */
+/** Last `max` lines `<ISO> <text>`, most recent first. */
 export function lastLogLines(text: string, max: number): LogLine[] {
   const lines = text.split(/\r?\n/).filter((l) => l.trim() !== "");
   return lines
@@ -21,7 +21,7 @@ export function parseEffort(text: string): string | null {
   return m ? m[1].toUpperCase() : null;
 }
 
-/** Coda di un log di Copilot: vero se l'ultima esecuzione si è fermata per limite di frequenza. */
+/** Tail of a Copilot log: true if the last run stopped because of a rate limit. */
 export function copilotRateLimited(tail: string): boolean {
   return /\b429\b|cooling down|rate limit/i.test(tail);
 }

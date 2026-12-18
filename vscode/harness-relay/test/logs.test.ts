@@ -20,7 +20,7 @@ const EV = [
   "riga rotta",
 ].join("\n");
 
-test("associazione task -> log dalle righe del log eventi, dal più recente", () => {
+test("task -> log association from the event-log lines, most recent first", () => {
   const l = taskLogs(EV, "T106");
   assert.deepEqual(l.map((x) => x.file), ["copilot-1797190000.log", "copilot-1797185602.log"]);
   assert.equal(l[0].model, "auto");
@@ -30,21 +30,21 @@ test("associazione task -> log dalle righe del log eventi, dal più recente", ()
   assert.equal(a.length, 1);
   assert.equal(a[0].engine, "antigravity");
   assert.equal(a[0].model, "claude-opus-5-5-high");
-  assert.deepEqual(taskLogs(EV, "T1060").map((x) => x.file), ["copilot-1797191000.log"]); // T106 non confonde T1060
+  assert.deepEqual(taskLogs(EV, "T1060").map((x) => x.file), ["copilot-1797191000.log"]); // T106 is not confused with T1060
   assert.deepEqual(taskLogs(EV, "../x"), []);
   assert.deepEqual(logCounts(EV), { T106: 2, T117: 1, T1060: 1 });
   assert.equal(copilotModels(EV).get("copilot-1797185602.log"), "nvidia/moonshotai/kimi-k3.1-pro");
 });
 
-test("eventi del relay per un task: solo le righe che lo citano come parola intera", () => {
+test("relay events for a task: only the lines that mention it as a whole word", () => {
   const l = eventLinesFor(EV, "T106");
-  assert.equal(l.length, 4); // 3 avvii validi + «interrotto» + quello con log malevolo = 4 righe con T106
+  assert.equal(l.length, 4); // 3 valid starts + «interrotto» + the one with a malicious log = 4 lines with T106
   assert.ok(l.every((x) => /\bT106\b/.test(x)));
   assert.ok(!l.some((x) => x.includes("T1060")));
   assert.deepEqual(eventLinesFor(EV, "T9"), []);
 });
 
-test("validazione del nome del file di log", () => {
+test("log file name validation", () => {
   for (const ok of ["copilot-1797185602.log", "agy-1.log"]) assert.ok(isValidLogName(ok), ok);
   for (const bad of ["../copilot-1.log", "copilot-1.log/../x", "/etc/passwd", "copilot-1.log\n", "copilot-.log", "agy-1.log.bak",
     "claude-1.log", "..", "copilot-1.log ", "sub/copilot-1.log", "copilot-1\\.log", "", 5, null, undefined]) {
@@ -52,7 +52,7 @@ test("validazione del nome del file di log", () => {
   }
 });
 
-test("safeLogPath: dentro la directory relay (realpath), un link simbolico verso l'esterno è rifiutato", () => {
+test("safeLogPath: inside the relay directory (realpath), a symlink pointing outside is rejected", () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "c3logs-"));
   const relay = path.join(base, "relay");
   fs.mkdirSync(relay);
@@ -67,12 +67,12 @@ test("safeLogPath: dentro la directory relay (realpath), un link simbolico verso
   fs.rmSync(base, { recursive: true });
 });
 
-test("lettura: coda oltre il limite e lettura incrementale con offset", () => {
+test("reading: tail beyond the limit and incremental reading with offset", () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "c3tail-"));
   const f = path.join(d, "copilot-1.log");
   fs.writeFileSync(f, "riga1\nriga2\nriga3\n");
   assert.deepEqual(readTailText(f, 1024), { text: "riga1\nriga2\nriga3\n", truncated: false });
-  const t = readTailText(f, 9)!; // ultimi 9 byte: "ga2\nriga3\n"... tagliato alla riga intera
+  const t = readTailText(f, 9)!; // last 9 bytes: "ga2\nriga3\n"... cut to the whole line
   assert.equal(t.truncated, true);
   assert.equal(t.text, "riga3\n");
   assert.equal(readTailText(path.join(d, "assente"), 10), null);
@@ -86,7 +86,7 @@ test("lettura: coda oltre il limite e lettura incrementale con offset", () => {
   fs.rmSync(d, { recursive: true });
 });
 
-test("sessione viva solo se il pid della riga di avvio è ancora quello dello stato del relay", () => {
+test("session alive only if the pid of the start line is still the one in the relay state", () => {
   const log = taskLogs(EV, "T106")[1];
   const alive = (): boolean => true;
   assert.equal(isSessionLive(JSON.stringify({ copilot_pid: 3298147 }), log, alive), true);
@@ -96,7 +96,7 @@ test("sessione viva solo se il pid della riga di avvio è ancora quello dello st
   assert.equal(isSessionLive("{rotto", log, alive), false);
 });
 
-test("task interrotti dallo stato del relay e output dei comandi senza URL né percorsi", () => {
+test("tasks stopped according to the relay state and command output without URLs or paths", () => {
   assert.deepEqual(parseStopped(JSON.stringify({ stopped: { T1: 5, "../x": 1, T2: "x" } })), { T1: 5, T2: 0 });
   assert.deepEqual(parseStopped("rotto"), {});
   assert.equal(sanitizeOutput("\ntask T1 interrotto; vedi /home/u/progetti/x/.git/agents e https://example.com/a?b=1\nseconda"),

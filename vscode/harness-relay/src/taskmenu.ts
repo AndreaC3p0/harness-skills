@@ -1,5 +1,5 @@
-// Menu di un task (brief, log delle sessioni, eventi del relay, interrompi, riavvia) e log in tempo reale.
-// Sola lettura dei file; le azioni passano dal relay (`agents-relay stop|restart <task>`) con execFile.
+// Task menu (brief, session logs, relay events, stop, restart) and live log.
+// Files are read-only; actions go through the relay (`agents-relay stop|restart <task>`) con execFile.
 import { execFile } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -20,26 +20,26 @@ const LIVE_TAIL = 256 * 1024;
 const relayDir = (common: string): string => path.join(common, "agents", "relay");
 const readEvents = (common: string): string => readTailText(path.join(relayDir(common), "log"), EVENTS_TAIL)?.text ?? "";
 
-/** Documenti virtuali in sola lettura: un log (coda se oltre 1 MiB) o le righe degli eventi di un task. */
+/** Read-only virtual documents: a log (tail if over 1 MiB) or the event lines of a task. */
 class LogProvider implements vscode.TextDocumentContentProvider {
   constructor(private readonly view: StatusView) {}
   provideTextDocumentContent(uri: vscode.Uri): string {
     const common = this.view.common();
-    if (!common) return "repository non trovato";
+    if (!common) return "repository not found";
     const log = /^\/log\/([^/]+)$/.exec(uri.path);
     if (log) {
       const file = safeLogPath(relayDir(common), log[1]);
-      if (!file) return "log non valido o fuori dalla directory del relay";
+      if (!file) return "invalid log or outside the relay directory";
       const r = readTailText(file, MAX_LOG_READ);
-      if (!r) return "log non trovato";
-      return (r.truncated ? `[... solo la coda: ultimo MiB di ${log[1]} ...]\n` : "") + r.text;
+      if (!r) return "log not found";
+      return (r.truncated ? `[... tail only: last MiB of ${log[1]} ...]\n` : "") + r.text;
     }
     const ev = /^\/events\/([^/]+)\.txt$/.exec(uri.path);
     if (ev && isValidTaskId(ev[1])) {
       const lines = eventLinesFor(readEvents(common), ev[1]);
-      return lines.length ? lines.join("\n") + "\n" : `nessun evento del relay cita ${ev[1]}`;
+      return lines.length ? lines.join("\n") + "\n" : `no relay event mentions ${ev[1]}`;
     }
-    return "documento non valido";
+    return "invalid document";
   }
 }
 
@@ -49,12 +49,12 @@ async function showDoc(uri: vscode.Uri): Promise<void> {
 
 const liveLogs = new Map<string, vscode.WebviewPanel>();
 
-/** Pannello con la coda del log, aggiornato in streaming finché la sessione è viva. */
+/** Panel with the log tail, streamed live while the session is alive. */
 function openLive(view: StatusView, log: TaskLog): void {
   const common = view.common();
   const file = common ? safeLogPath(relayDir(common), log.file) : null;
   if (!common || !file) {
-    void vscode.window.showWarningMessage("Log non valido o non trovato.");
+    void vscode.window.showWarningMessage("Log invalid or not found.");
     return;
   }
   const old = liveLogs.get(file);
@@ -67,7 +67,7 @@ function openLive(view: StatusView, log: TaskLog): void {
   liveLogs.set(file, panel);
   const nonce = crypto.randomBytes(16).toString("base64");
   const csp = `default-src 'none'; style-src ${panel.webview.cspSource} 'nonce-${nonce}'; script-src 'nonce-${nonce}';`;
-  panel.webview.html = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="${csp}">` +
+  panel.webview.html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="${csp}">` +
     `<style nonce="${nonce}">body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);margin:0;padding:0 8px}` +
     `#st{position:sticky;top:0;background:var(--vscode-editor-background);padding:4px 0;color:var(--vscode-descriptionForeground)}` +
     `pre{font-family:var(--vscode-editor-font-family);font-size:var(--vscode-editor-font-size);white-space:pre-wrap;word-break:break-word;margin:0}</style></head>` +
@@ -104,7 +104,7 @@ function openLive(view: StatusView, log: TaskLog): void {
       if (first) {
         const tail = readTailText(file, LIVE_TAIL);
         offset = fs.statSync(file).size;
-        void panel.webview.postMessage({ type: "reset", text: (tail?.truncated ? "[... solo la coda ...]\n" : "") + (tail?.text ?? ""), status: s.text });
+        void panel.webview.postMessage({ type: "reset", text: (tail?.truncated ? "[... tail only ...]\n" : "") + (tail?.text ?? ""), status: s.text });
       } else {
         const r = readFrom(file, offset, LIVE_TAIL);
         offset = r.offset;
@@ -122,11 +122,11 @@ function openLive(view: StatusView, log: TaskLog): void {
       stop();
       return;
     }
-    timer = setInterval(() => pump(), 1000); // riserva: fs.watch non è affidabile ovunque
+    timer = setInterval(() => pump(), 1000); // fallback: fs.watch is not reliable everywhere
     try {
       watcher = fs.watch(file, () => pump());
       watcher.on("error", () => watcher?.close());
-    } catch { /* resta il polling */ }
+    } catch { /* polling remains */ }
   });
   panel.onDidDispose(() => {
     closed = true;
@@ -138,26 +138,26 @@ function openLive(view: StatusView, log: TaskLog): void {
 type Act = { run: () => void | Promise<void> };
 const fmtStart = (iso: string): string => iso.slice(5, 16).replace("T", " ");
 
-/** Esegue un comando del relay con argomenti fissi e l'id del task validato; mostra l'esito senza URL né percorsi. */
+/** Runs a relay command with fixed arguments and the validated task id; shows the outcome without URLs or paths. */
 async function relayAction(view: StatusView, verb: "stop" | "restart" | "start", task: string): Promise<void> {
   const top = view.top();
   if (!top || !isValidTaskId(task)) return;
   const label = verb === "stop"
-    ? "Interrompere la sessione che lavora"
-    : verb === "restart" ? "Riavviare" : "Avviare";
+    ? "Stop the working session"
+    : verb === "restart" ? "Restart" : "Start";
   const detail = verb === "stop"
-    ? "Termina solo il processo avviato dal relay su questo task (non le sessioni interattive) e impedisce il rilancio automatico fino al riavvio."
+    ? "Terminates only the process started by the relay on this task (not interactive sessions) and prevents automatic relaunch until restart."
     : verb === "restart"
-      ? "Riabilita il task, ferma l'eventuale processo, chiede di riprendere il suo branch e lancia subito un passo del relay."
-      : "Avvia il task sull'engine disponibile (anche in parallelo su un proprio worktree).";
-  const yes = verb === "stop" ? "Interrompi" : verb === "restart" ? "Riavvia" : "Avvia";
+      ? "Re-enables the task, stops any running process, asks to resume its branch and immediately launches a relay step."
+      : "Starts the task on the available engine (also in parallel on its own worktree).";
+  const yes = verb === "stop" ? "Stop" : verb === "restart" ? "Restart" : "Start";
   if ((await vscode.window.showWarningMessage(`${label} ${task}?`, { modal: true, detail }, yes)) !== yes) return;
   const r = await new Promise<{ ok: boolean; text: string }>((resolve) => {
     execFile("agents-relay", [verb, task], { cwd: top, timeout: 90_000, maxBuffer: 64 * 1024, encoding: "utf8" },
-      (err, stdout, stderr) => resolve({ ok: err === null, text: sanitizeOutput(err ? stderr || stdout || "operazione non riuscita" : stdout) }));
+      (err, stdout, stderr) => resolve({ ok: err === null, text: sanitizeOutput(err ? stderr || stdout || "operation failed" : stdout) }));
   });
-  if (r.ok) void vscode.window.showInformationMessage(r.text || `${task}: fatto`);
-  else void vscode.window.showWarningMessage(r.text || `${task}: operazione non riuscita`);
+  if (r.ok) void vscode.window.showInformationMessage(r.text || `${task}: done`);
+  else void vscode.window.showWarningMessage(r.text || `${task}: operation failed`);
   void view.refresh();
 }
 
@@ -168,14 +168,14 @@ async function startParallel(view: StatusView): Promise<void> {
   if (!text) return;
   const batch = disjointParallelBatch(summarizePlan(parsePlan(text)), view.reviewIds());
   if (batch.length === 0) {
-    void vscode.window.showInformationMessage("Nessun task pronto senza conflitti di file.");
+    void vscode.window.showInformationMessage("No ready task without file conflicts.");
     return;
   }
   const ids = batch.map((t) => t.id);
   const yes = `Avvia ${ids.length} task`;
   const ans = await vscode.window.showWarningMessage(
     `Avviare in parallelo ${ids.join(", ")}?`,
-    { modal: true, detail: "Ogni task ha file disgiunti dai task attivi e verrà avviato sul proprio worktree." },
+    { modal: true, detail: "Each task has files disjoint from the active tasks and will be started on its own worktree." },
     yes,
   );
   if (ans !== yes) return;
@@ -197,7 +197,7 @@ async function taskMenu(view: StatusView, task: unknown): Promise<void> {
   const items: (vscode.QuickPickItem & Partial<Act>)[] = [];
   const brief = briefPath(common, task);
   if (brief && fs.existsSync(brief)) {
-    items.push({ label: "$(file) Brief del task", detail: "apre il brief", run: () => showDoc(vscode.Uri.file(brief)) });
+    items.push({ label: "$(file) Task brief", detail: "opens the brief", run: () => showDoc(vscode.Uri.file(brief)) });
   }
   const events = readEvents(common);
   const state = readSmall(path.join(relayDir(common), "state.json"));
@@ -210,16 +210,16 @@ async function taskMenu(view: StatusView, task: unknown): Promise<void> {
       run: () => (live ? openLive(view, l) : showDoc(vscode.Uri.parse(`${SCHEME}:/log/${l.file}`))),
     });
   }
-  items.push({ label: `$(list-flat) Eventi del relay per ${task}`, detail: "le sole righe del log eventi che citano il task",
+  items.push({ label: `$(list-flat) Relay events for ${task}`, detail: "only the event-log lines that mention the task",
     run: () => showDoc(vscode.Uri.parse(`${SCHEME}:/events/${task}.txt`)) });
   items.push({ label: "", kind: vscode.QuickPickItemKind.Separator });
-  items.push({ label: "$(play) Avvia il task", detail: "avvia il task sull'engine disponibile, anche in parallelo (chiede conferma)",
+  items.push({ label: "$(play) Start the task", detail: "starts the task on the available engine, also in parallel (asks for confirmation)",
     run: () => relayAction(view, "start", task) });
-  items.push({ label: "$(debug-stop) Interrompi la sessione", detail: "ferma il processo del relay su questo task (chiede conferma)",
+  items.push({ label: "$(debug-stop) Stop the session", detail: "stops the relay process on this task (asks for confirmation)",
     run: () => relayAction(view, "stop", task) });
-  items.push({ label: "$(debug-restart) Riavvia il task", detail: "lo riabilita e lo riprende dal suo branch (chiede conferma)",
+  items.push({ label: "$(debug-restart) Restart the task", detail: "re-enables it and resumes it from its branch (asks for confirmation)",
     run: () => relayAction(view, "restart", task) });
-  const pick = await vscode.window.showQuickPick(items, { title: `Task ${task}`, placeHolder: "Brief, log delle sessioni o azioni" });
+  const pick = await vscode.window.showQuickPick(items, { title: `Task ${task}`, placeHolder: "Brief, session logs or actions" });
   await pick?.run?.();
 }
 

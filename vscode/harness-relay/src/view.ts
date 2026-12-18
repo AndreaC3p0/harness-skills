@@ -21,7 +21,7 @@ export class StatusView implements vscode.WebviewViewProvider {
   private usage: UsageData | null = null;
   private usageError: string | null = null;
   private usageBusy = false;
-  /** Chiamata a ogni nuovo snapshot (per riagganciare i watcher se cambia il repository). */
+  /** Called on each new snapshot (to reattach the watchers if the repository changes). */
   onSnapshot?: (common: string | null) => void;
 
   constructor(
@@ -56,7 +56,7 @@ export class StatusView implements vscode.WebviewViewProvider {
     void this.refresh();
   }
 
-  /** Apre (o porta in primo piano) il pannello con la mappa grande. */
+  /** Opens (or brings to front) the large map panel. */
   openMap(tab: "map" | "flow" = "map"): void {
     this.mapTab = tab;
     if (this.panel) {
@@ -73,18 +73,18 @@ export class StatusView implements vscode.WebviewViewProvider {
     void this.refresh();
   }
 
-  /** Apre il pannello della mappa direttamente sulla vista Flusso Regole & Modelli. */
+  /** Opens the map panel directly on the Rules & Models Flow view. */
   openFlow(): void {
     this.openMap("flow");
   }
 
-  /** Apre (o porta in primo piano) il pannello con la mappa dei task del piano. */
+  /** Opens (or brings to front) the plan's task map panel. */
   openTaskMap(): void {
     if (this.taskMapPanel) {
       this.taskMapPanel.reveal();
       return;
     }
-    const panel = vscode.window.createWebviewPanel("harnessRelay.taskmap", "Harness Relay: mappa dei task", vscode.ViewColumn.Active,
+    const panel = vscode.window.createWebviewPanel("harnessRelay.taskmap", "Harness Relay: task map", vscode.ViewColumn.Active,
       { enableScripts: true, localResourceRoots: [], retainContextWhenHidden: true });
     this.taskMapPanel = panel;
     this.taskMapKey = "";
@@ -94,13 +94,13 @@ export class StatusView implements vscode.WebviewViewProvider {
     void this.refresh();
   }
 
-  /** Apre (o porta in primo piano) il pannello dei consumi per modello. */
+  /** Opens (or brings to front) the per-model usage panel. */
   openUsage(): void {
     if (this.usagePanel) {
       this.usagePanel.reveal();
       return;
     }
-    const panel = vscode.window.createWebviewPanel("harnessRelay.usage", "Harness Relay: consumi per modello", vscode.ViewColumn.Active,
+    const panel = vscode.window.createWebviewPanel("harnessRelay.usage", "Harness Relay: usage per model", vscode.ViewColumn.Active,
       { enableScripts: true, localResourceRoots: [], retainContextWhenHidden: true });
     this.usagePanel = panel;
     panel.webview.onDidReceiveMessage((m: unknown) => this.onMessage(m));
@@ -109,7 +109,7 @@ export class StatusView implements vscode.WebviewViewProvider {
     void this.refreshUsage();
   }
 
-  /** Calcolo asincrono e incrementale dei consumi: non blocca l'estensione; uno alla volta. */
+  /** Asynchronous, incremental usage computation: does not block the extension; one at a time. */
   async refreshUsage(): Promise<void> {
     if (this.usageBusy) return;
     this.usageBusy = true;
@@ -117,7 +117,7 @@ export class StatusView implements vscode.WebviewViewProvider {
       this.usage = await collectUsage({ relayDirs: knownRelayDirs(this.snap?.common ?? null) });
       this.usageError = null;
     } catch (e) {
-      this.usageError = `consumi non disponibili: ${e instanceof Error ? e.message.split("\n")[0].slice(0, 120) : "errore"}`;
+      this.usageError = `usage not available: ${e instanceof Error ? e.message.split("\n")[0].slice(0, 120) : "error"}`;
     } finally {
       this.usageBusy = false;
     }
@@ -131,7 +131,7 @@ export class StatusView implements vscode.WebviewViewProvider {
     this.dispatch(cmd, task);
   }
 
-  /** Aggiornamento: se uno è in corso, salta. */
+  /** Refresh: if one is in progress, skip. */
   async refresh(): Promise<void> {
     if (this.busy) return;
     this.busy = true;
@@ -145,7 +145,7 @@ export class StatusView implements vscode.WebviewViewProvider {
     }
   }
 
-  /** Unico accesso alla rete: solo su clic. */
+  /** The only network access: on click only. */
   async runCheckRemote(): Promise<void> {
     const remotes = this.snap?.remote.ok ? this.snap.remote.value.remotes : [];
     const top = this.snap?.top;
@@ -177,7 +177,7 @@ export class StatusView implements vscode.WebviewViewProvider {
       try { text = this.snap.top ? readSmall(path.join(this.snap.top, ".agents", "PLAN.md")) : null; } catch { text = null; }
       const n = crypto.randomBytes(16).toString("base64");
       const html = renderTaskMapHtml(text, { nonce: n, cspSource: this.taskMapPanel.webview.cspSource });
-      // Se il piano non è cambiato non si riscrive la pagina: si conservano filtri, zoom e fuoco.
+      // If the plan has not changed the page is not rewritten: filters, zoom and focus are kept.
       const key = html.split(n).join("");
       if (key !== this.taskMapKey) {
         this.taskMapKey = key;

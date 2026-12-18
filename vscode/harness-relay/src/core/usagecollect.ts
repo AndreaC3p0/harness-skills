@@ -1,6 +1,6 @@
-// Raccolta asincrona dei consumi da fonti locali, con cache incrementale per file (dimensione e mtime).
-// Claude Code: transcript *.jsonl letti in streaming; Copilot: riepilogo finale dei suoi log;
-// Antigravity: solo la quota residua (i log non hanno token).
+// Asynchronous usage collection from local sources, with an incremental per-file cache (size and mtime).
+// Claude Code: *.jsonl transcripts read in streaming; Copilot: final summary of its logs;
+// Antigravity: only the remaining quota (the logs have no tokens).
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -13,7 +13,7 @@ import {
 interface FileCache {
   size: number;
   mtimeMs: number;
-  offset: number; // fine dell'ultima riga completa letta
+  offset: number; // end of the last complete line read
   entries: UsageEntry[];
 }
 const claudeCache = new Map<string, FileCache>();
@@ -22,7 +22,7 @@ const copilotCache = new Map<string, { size: number; mtimeMs: number; model: str
 const CHUNK = 1024 * 1024;
 const tick = (): Promise<void> => new Promise((r) => setImmediate(r));
 
-/** Legge le righe complete da `start`, senza tenere in memoria il file; restituisce l'offset finale. */
+/** Reads the complete lines from `start`, without keeping the file in memory; returns the final offset. */
 async function scanLines(file: string, start: number, onLine: (buf: Buffer) => void): Promise<number> {
   const fh = await fs.promises.open(file, "r");
   try {
@@ -40,7 +40,7 @@ async function scanLines(file: string, start: number, onLine: (buf: Buffer) => v
         from = nl + 1;
       }
       rest = buf.subarray(from);
-      await tick(); // non blocca l'estensione
+      await tick(); // does not block the extension
     }
     return pos - rest.length;
   } finally {
@@ -59,7 +59,7 @@ async function listJsonl(root: string): Promise<string[]> {
     }
     for (const e of ents) {
       const p = path.join(dir, e.name);
-      if (e.isDirectory()) await walk(p); // i link simbolici non si seguono
+      if (e.isDirectory()) await walk(p); // symlinks are not followed
       else if (e.isFile() && e.name.endsWith(".jsonl")) out.push(p);
     }
   };
@@ -67,7 +67,7 @@ async function listJsonl(root: string): Promise<string[]> {
   return out;
 }
 
-/** Voci di consumo di tutti i transcript sotto `root` (ricorsivo, comprende subagents/). */
+/** Usage entries of all transcripts under `root` (recursive, includes subagents/). */
 export async function collectClaude(root: string): Promise<{ entries: UsageEntry[]; files: number }> {
   const files = await listJsonl(root);
   const live = new Set(files);
@@ -93,7 +93,7 @@ export async function collectClaude(root: string): Promise<{ entries: UsageEntry
         c = { size: st.size, mtimeMs: st.mtimeMs, offset, entries };
         claudeCache.set(f, c);
       } catch {
-        continue; // file sparito o illeggibile: ignorato
+        continue; // file vanished or unreadable: ignored
       }
     }
     all.push(...c.entries);
@@ -103,7 +103,7 @@ export async function collectClaude(root: string): Promise<{ entries: UsageEntry
 
 const TAIL = 256 * 1024;
 
-/** Consumi dei log di Copilot nelle directory relay date (il riepilogo sta in fondo al log). */
+/** Usage of the Copilot logs in the given relay directories (the summary is at the end of the log). */
 export async function collectCopilot(relayDirs: string[]): Promise<UsageEntry[]> {
   const out: UsageEntry[] = [];
   for (const dir of relayDirs) {
@@ -121,7 +121,7 @@ export async function collectCopilot(relayDirs: string[]): Promise<UsageEntry[]>
       const f = path.join(dir, n);
       try {
         const st = await fs.promises.stat(f);
-        const model = models.get(n) ?? "copilot (modello n/d)";
+        const model = models.get(n) ?? "copilot (modello n/a)";
         let c = copilotCache.get(f);
         if (!c || c.size !== st.size || c.mtimeMs !== st.mtimeMs || c.model !== model) {
           const tok = parseCopilotTokens(readTailText(f, TAIL)?.text ?? "");
@@ -162,7 +162,7 @@ export async function collectUsage(o: UsageOpts): Promise<UsageData> {
   let agy: AgyGroup[] = [];
   try {
     agy = parseAgyGroups(await fs.promises.readFile(o.agyFile ?? path.join(home, ".local", "state", "agents-relay", "usage-agy.json"), "utf8"));
-  } catch { /* assente */ }
+  } catch { /* absent */ }
   const report = aggregate([...claude.entries, ...copilot], dayOf(now)!);
   return {
     at: now, report, agy,
@@ -171,7 +171,7 @@ export async function collectUsage(o: UsageOpts): Promise<UsageData> {
   };
 }
 
-/** Directory relay dei repository noti: quello osservato più quelli elencati da agents-relay. */
+/** Relay directories of the known repositories: the observed one plus those listed by agents-relay. */
 export function knownRelayDirs(observedCommon: string | null): string[] {
   const dirs = new Set<string>();
   if (observedCommon) dirs.add(path.join(observedCommon, "agents", "relay"));
@@ -181,6 +181,6 @@ export function knownRelayDirs(observedCommon: string | null): string[] {
       const r = line.trim();
       if (r && path.isAbsolute(r)) dirs.add(path.join(r, ".git", "agents", "relay"));
     }
-  } catch { /* nessun elenco */ }
+  } catch { /* no list */ }
   return [...dirs];
 }

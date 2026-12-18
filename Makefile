@@ -3,14 +3,14 @@ SCRIPTS := install.sh bin/agents-coord
 
 .PHONY: check lint test secrets install install-check uninstall vscode vscode-install
 
-## Tutti i controlli da eseguire prima di un commit
+## All checks to run before a commit
 check: lint test secrets
 
 lint:
 	shellcheck -x $(SCRIPTS)
 	bash -n $(SCRIPTS)
 	PYTHONPYCACHEPREFIX=$$(mktemp -d) python3 -m py_compile bin/agents-relay
-	@if command -v ruff >/dev/null; then ruff check bin/agents-relay; else echo "ruff non installato: salto"; fi
+	@if command -v ruff >/dev/null; then ruff check bin/agents-relay; else echo "ruff not installed: skipping"; fi
 
 test:
 	bats tests/
@@ -28,7 +28,7 @@ install-check:
 uninstall:
 	./install.sh --uninstall
 
-## Estensione VS Code (sola lettura): dipendenze, test e pacchetto .vsix
+## VS Code extension (read-only): dependencies, tests and .vsix package
 vscode:
 	cd vscode/harness-relay && npm ci && npm test && npm run package
 

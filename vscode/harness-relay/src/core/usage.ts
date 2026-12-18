@@ -1,6 +1,6 @@
-// Consumi di token per modello: funzioni pure (nessun accesso a file né a vscode).
-// Dei transcript di Claude Code si leggono solo i campi numerici di usage, il modello, l'id del messaggio,
-// la richiesta e la data: mai il contenuto dei messaggi.
+// Token usage per model: pure functions (no file or vscode access).
+// From the Claude Code transcripts only the numeric usage fields, the model, the message id,
+// the request and the date are read: never the message content.
 
 export interface Tok {
   input: number;
@@ -18,21 +18,21 @@ function add(a: Tok, b: Tok): void {
   a.cacheCreate += b.cacheCreate;
 }
 
-/** Un messaggio (o un riepilogo di sessione) con il suo consumo, attribuito a un modello e a un giorno. */
+/** A message (or a session summary) with its usage, attributed to a model and a day. */
 export interface UsageEntry extends Tok {
   model: string;
-  day: string; // AAAA-MM-GG, ora locale
-  hour?: number; // 0-23, ora locale; assente per i log di Copilot (non riportano l'ora)
-  key: string | null; // message.id|requestId: serve a non contare due volte lo stesso messaggio
+  day: string; // YYYY-MM-DD, local time
+  hour?: number; // 0-23, local time; absent for Copilot logs (they do not report the hour)
+  key: string | null; // message.id|requestId: used to avoid counting the same message twice
 }
 
-/** Ora locale 0-23 di un istante (epoch secondi o stringa ISO); null se non valido. */
+/** Local hour 0-23 of an instant (epoch seconds or ISO string); null if invalid. */
 export function hourOf(ts: unknown): number | null {
   const d = typeof ts === "number" ? new Date(ts * 1000) : typeof ts === "string" ? new Date(ts) : null;
   return d && !Number.isNaN(d.getTime()) ? d.getHours() : null;
 }
 
-/** Giorno locale AAAA-MM-GG di un istante (epoch secondi o stringa ISO); null se non valido. */
+/** Local day YYYY-MM-DD of an instant (epoch seconds or ISO string); null if invalid. */
 export function dayOf(ts: unknown): string | null {
   const d = typeof ts === "number" ? new Date(ts * 1000) : typeof ts === "string" ? new Date(ts) : null;
   if (!d || Number.isNaN(d.getTime())) return null;
@@ -42,9 +42,9 @@ export function dayOf(ts: unknown): string | null {
 
 const cnt = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
 
-/** Una riga di un transcript di Claude Code. null se malformata o senza usage/modello/data. */
+/** A line of a Claude Code transcript. null if malformed or without usage/model/date. */
 export function parseClaudeLine(line: string): UsageEntry | null {
-  if (!line.includes('"usage"')) return null; // scarto rapido: la maggior parte delle righe non ha consumi
+  if (!line.includes('"usage"')) return null; // quick discard: most lines have no usage
   let o: unknown;
   try {
     o = JSON.parse(line);
@@ -58,7 +58,7 @@ export function parseClaudeLine(line: string): UsageEntry | null {
   const m = msg as Record<string, unknown>;
   const u = m.usage;
   if (typeof u !== "object" || u === null || typeof m.model !== "string" || !m.model) return null;
-  if (m.model.startsWith("<")) return null; // «<synthetic>»: messaggi locali senza chiamata al modello
+  if (m.model.startsWith("<")) return null; // «<synthetic>»: local messages without a model call
   const day = dayOf(rec.timestamp);
   const hour = hourOf(rec.timestamp);
   if (!day || hour === null) return null;
@@ -74,7 +74,7 @@ export function parseClaudeLine(line: string): UsageEntry | null {
 }
 
 const UNIT: Record<string, number> = { "": 1, k: 1e3, m: 1e6 };
-/** «5.8m», «66.6k», «123» -> numero. NaN se non interpretabile. */
+/** «5.8m», «66.6k», «123» -> number. NaN if not parseable. */
 export function parseAmount(num: string, unit: string): number {
   const v = Number(num.replace(/,/g, ""));
   const f = UNIT[unit.toLowerCase()];
@@ -86,8 +86,8 @@ const COPILOT_TOKENS = new RegExp(
   String.raw`Tokens\s+↑\s*${AMT}(?:\s*\(\s*${AMT}\s*cached\s*\))?\s*•\s*↓\s*${AMT}(?:\s*\(\s*${AMT}\s*reasoning\s*\))?`, "g");
 
 /**
- * Ultimo riepilogo «Tokens ↑ 5.8m (5.5m cached) • ↓ 66.6k (36.6k reasoning)» di un log di Copilot.
- * Gli importi sono arrotondati dal log (unità k e m). ↑ comprende la cache letta: input = ↑ - cached.
+ * Last summary «Tokens ↑ 5.8m (5.5m cached) • ↓ 66.6k (36.6k reasoning)» of a Copilot log.
+ * The amounts are rounded by the log (k and m units). ↑ includes the cache read: input = ↑ - cached.
  */
 export function parseCopilotTokens(text: string): Tok | null {
   let last: RegExpExecArray | null = null;
@@ -101,13 +101,13 @@ export function parseCopilotTokens(text: string): Tok | null {
   return { input: up - c, output: down, cacheRead: c, cacheCreate: 0 };
 }
 
-/** Giorno dal timestamp nel nome `copilot-<ts>.log`. */
+/** Day from the timestamp in the name `copilot-<ts>.log`. */
 export function dayOfLogName(name: string): string | null {
   const m = /^(?:copilot|agy)-(\d+)\.log$/.exec(name);
   return m ? dayOf(Number(m[1])) : null;
 }
 
-/** Modello di ogni log di Copilot, dalle righe «Copilot avviato (... log <nome>)» del log eventi. */
+/** Model of each Copilot log, from the «Copilot avviato (... log <name>)» lines of the event log. */
 export function copilotModels(eventsText: string): Map<string, string> {
   const out = new Map<string, string>();
   for (const line of eventsText.split(/\r?\n/)) {
@@ -123,19 +123,19 @@ export interface ModelUsage {
   model: string;
   total: Tok;
   today: Tok;
-  todayN: number; // messaggi (o sessioni Copilot) di oggi
-  todayHours: number[]; // token di oggi per ora locale (0-23); esclude le righe senza ora
+  todayN: number; // messages (or Copilot sessions) of today
+  todayHours: number[]; // today's tokens per local hour (0-23); excludes rows without an hour
   days: Record<string, Tok>;
 }
 
 export interface UsageReport {
-  models: ModelUsage[]; // dal maggior consumo
-  days: string[]; // gli ultimi N giorni, dal più vecchio, AAAA-MM-GG
+  models: ModelUsage[]; // from highest usage
+  days: string[]; // the last N days, oldest first, YYYY-MM-DD
   grand: Tok;
   grandToday: Tok;
 }
 
-/** Elimina i duplicati: lo stesso message.id + requestId compare su più righe e file; vale la riga più completa. */
+/** Removes duplicates: the same message.id + requestId appears on several lines and files; the most complete line wins. */
 export function dedupe(entries: Iterable<UsageEntry>): UsageEntry[] {
   const byKey = new Map<string, UsageEntry>();
   const out: UsageEntry[] = [];
@@ -150,7 +150,7 @@ export function dedupe(entries: Iterable<UsageEntry>): UsageEntry[] {
   return [...out, ...byKey.values()];
 }
 
-/** Giorni AAAA-MM-GG degli ultimi `n` giorni fino a `today` compreso, dal più vecchio. */
+/** Days YYYY-MM-DD of the last `n` days up to and including `today`, oldest first. */
 export function lastDays(today: string, n: number): string[] {
   const [y, m, d] = today.split("-").map(Number);
   const out: string[] = [];
@@ -158,7 +158,7 @@ export function lastDays(today: string, n: number): string[] {
   return out;
 }
 
-/** Aggregazione per modello e giorno (con deduplica). `today` è AAAA-MM-GG; `n` i giorni del grafico. */
+/** Aggregation per model and day (with deduplication). `today` is YYYY-MM-DD; `n` is the number of chart days. */
 export function aggregate(entries: Iterable<UsageEntry>, today: string, n = 14): UsageReport {
   const days = lastDays(today, n);
   const by = new Map<string, ModelUsage>();
@@ -181,14 +181,14 @@ export function aggregate(entries: Iterable<UsageEntry>, today: string, n = 14):
   return { models, days, grand, grandToday };
 }
 
-/** Consumo di un modello nel periodo del grafico (i giorni di `report.days`). */
+/** Usage of a model in the chart period (the days of `report.days`). */
 export function rangeTotal(report: UsageReport, m: ModelUsage): number {
   return report.days.reduce((a, d) => a + (m.days[d] ? total(m.days[d]) : 0), 0);
 }
 
 /**
- * Quota di ciascun modello sul totale, in percentuale con un decimale, dal maggiore: `range` = ultimi
- * giorni del grafico, `today` = oggi, `all` = tutto il periodo letto. Vuoto se il totale è 0.
+ * Share of each model in the total, as a percentage with one decimal, largest first: `range` = last
+ * days of the chart, `today` = today, `all` = the whole period read. Empty if the total is 0.
  */
 export function shares(report: UsageReport, which: "range" | "today" | "all"): { model: string; tokens: number; pct: number }[] {
   const tok = (m: ModelUsage): number => (which === "range" ? rangeTotal(report, m) : total(which === "today" ? m.today : m.total));
@@ -212,7 +212,7 @@ export interface AgyGroup {
   windows: { window: string; remaining: number | null; reset: string }[];
 }
 
-/** Quota residua dei gruppi di Antigravity da `usage-agy.json` (i log di agy non riportano token). */
+/** Remaining quota of the Antigravity groups from `usage-agy.json` (agy logs do not report tokens). */
 export function parseAgyGroups(text: string): AgyGroup[] {
   try {
     const o = JSON.parse(text) as { data?: { groups?: unknown } };

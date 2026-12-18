@@ -28,7 +28,7 @@ function splitCells(line: string): string[] {
   return body.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
 }
 
-/** Legge la tabella del piano; le righe malformate vengono saltate. */
+/** Reads the plan table; malformed rows are skipped. */
 export function parsePlan(text: string): PlanTask[] {
   const tasks: PlanTask[] = [];
   for (const line of text.split(/\r?\n/)) {
@@ -75,7 +75,7 @@ function normalizeScope(raw: string): string {
   return s;
 }
 
-/** Estrae i percorsi/prefissi di competenza dalla colonna `File di competenza`. */
+/** Extracts the paths/prefixes of competence from the column `File di competenza`. */
 export function parseFileScopes(filesCell: string): string[] {
   const cell = filesCell.trim();
   if (!cell || cell === "-") return [];
@@ -94,7 +94,7 @@ export function parseFileScopes(filesCell: string): string[] {
   return out;
 }
 
-/** Vero se due elenchi di percorsi/prefissi possono toccare gli stessi file. */
+/** True if two lists of paths/prefixes can touch the same files. */
 export function filesConflict(a: string[], b: string[]): boolean {
   if (a.length === 0 || b.length === 0) return false;
   for (const x of a) {
@@ -111,7 +111,7 @@ export interface ReadyParallelInfo {
   parallelizable: boolean;
 }
 
-/** Per ogni task pronto indica i conflitti di file con i task già attivi (`in-progress`/`review`, inclusi i branch `Da rivedere`). */
+/** For each ready task, lists the file conflicts with the already active tasks (`in-progress`/`review`, including the `Da rivedere` branches). */
 export function parallelReady(summary: PlanSummary, reviewIds?: ReadonlySet<string>): ReadyParallelInfo[] {
   const active = [
     ...summary.inProgress,
@@ -127,7 +127,7 @@ export function parallelReady(summary: PlanSummary, reviewIds?: ReadonlySet<stri
     });
 }
 
-/** Sottoinsieme massimo avido di task pronti senza conflitti tra loro né con i task attivi. */
+/** Greedy maximal subset of ready tasks with no conflicts among themselves or with the active tasks. */
 export function disjointParallelBatch(summary: PlanSummary, reviewIds?: ReadonlySet<string>): PlanTask[] {
   const chosen: { task: PlanTask; scopes: string[] }[] = [];
   for (const info of parallelReady(summary, reviewIds)) {

@@ -1,24 +1,24 @@
-# Piano
+# Plan
 
-Stati: `todo`, `in-progress`, `review`, `done`. Dipendenze: id separati da virgola, o
-`-`. Tier: `frontier`, `standard` o `veloce`, il più basso adeguato al task (regola 4).
-Ogni task dichiara i file di competenza: due task paralleli non toccano gli stessi
-file. La presa in carico avviene solo con `agents-coord next <id>`.
+States: `todo`, `in-progress`, `review`, `done`. Dependencies: comma-separated ids, or
+`-`. Tier: `frontier`, `standard` or `veloce` (the fast tier), the lowest one adequate
+for the task (rule 4). Each task declares its files of competence: two parallel tasks
+never touch the same files. A task is claimed only with `agents-coord next <id>`.
 
-| ID   | Stato | Dipende da | Tier     | File di competenza | Harness | Descrizione |
-|------|-------|------------|----------|--------------------|---------|-------------|
-| T001 | todo  | -          | standard | -                  | -       | Primo task  |
+| ID   | Status | Depends on | Tier     | Files of competence | Harness | Description |
+|------|--------|------------|----------|---------------------|---------|-------------|
+| T001 | todo   | -          | standard | -                   | -       | First task  |
 
-## Sicurezza (modello delle minacce)
+## Security (threat model)
 
-- Risorse da proteggere:
-- Punti di ingresso e confini di fiducia:
-- Minacce principali (STRIDE):
-- Contromisure → task o criterio di accettazione:
+- Assets to protect:
+- Entry points and trust boundaries:
+- Main threats (STRIDE):
+- Countermeasures → task or acceptance criterion:
 
-## Testabilità in locale
+## Local testability
 
-- Comando ambiente locale:
-- Comando test:
-- Sostituti locali delle dipendenze esterne:
-- Obiettivi di tempo:
+- Local environment command:
+- Test command:
+- Local substitutes for external dependencies:
+- Time targets:

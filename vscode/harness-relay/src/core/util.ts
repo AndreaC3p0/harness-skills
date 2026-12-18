@@ -1,6 +1,6 @@
-// Funzioni pure di utilità: nessun import di vscode.
+// Pure utility functions: no vscode import.
 
-/** Risultato di una fonte: un errore di una fonte non blocca le altre. */
+/** Result of a source: an error in one source does not block the others. */
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
 export function ok<T>(value: T): Result<T> {
@@ -12,7 +12,7 @@ export function fail<T>(error: unknown): Result<T> {
   return { ok: false, error: msg.split("\n")[0].slice(0, 120) };
 }
 
-/** Scappa i cinque caratteri speciali dell'HTML: tutti i dati non fidati passano da qui. */
+/** Escapes the five special HTML characters: all untrusted data goes through here. */
 export function escapeHtml(value: unknown): string {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -28,21 +28,21 @@ export function isValidTaskId(id: unknown): id is string {
   return typeof id === "string" && TASK_ID.test(id);
 }
 
-/** Durata relativa in italiano ("tra 25 min", "3 h fa"). Argomenti in secondi epoch. */
+/** Relative duration in English ("in 25 min", "3 h ago"). Arguments in epoch seconds. */
 export function formatRelative(targetSec: number, nowSec: number): string {
   const diff = targetSec - nowSec;
   const abs = Math.abs(diff);
-  if (abs < 45) return "ora";
+  if (abs < 45) return "now";
   let text: string;
   if (abs < 3600) text = `${Math.max(1, Math.round(abs / 60))} min`;
   else if (abs < 48 * 3600) text = `${Math.round(abs / 3600)} h`;
-  else text = `${Math.round(abs / 86400)} g`;
-  return diff > 0 ? `tra ${text}` : `${text} fa`;
+  else text = `${Math.round(abs / 86400)} d`;
+  return diff > 0 ? `in ${text}` : `${text} ago`;
 }
 
-/** Orario locale breve (it-IT). */
+/** Short local time (en-GB). */
 export function formatTime(epochSec: number): string {
-  return new Date(epochSec * 1000).toLocaleString("it-IT", {
+  return new Date(epochSec * 1000).toLocaleString("en-GB", {
     day: "2-digit",
     month: "2-digit",
     hour: "2-digit",
@@ -50,7 +50,7 @@ export function formatTime(epochSec: number): string {
   });
 }
 
-/** Parsing di righe `chiave=valore`. */
+/** Parsing of `key=value` lines. */
 export function parseKeyValues(text: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const line of text.split(/\r?\n/)) {
@@ -65,7 +65,7 @@ export function truncate(text: string, max: number): string {
   return text.length > max ? text.slice(0, max - 1) + "…" : text;
 }
 
-/** Esito di un comando mostrabile all'utente: prima riga, senza URL né percorsi, al massimo 160 caratteri. */
+/** Outcome of a command that can be shown to the user: first line, without URLs or paths, at most 160 characters. */
 export function sanitizeOutput(text: string): string {
   const first = text.split(/\r?\n/).find((l) => l.trim() !== "") ?? "";
   return truncate(first.replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, "…").replace(/(?:^|\s)(?:~|\.{0,2})\/\S*/g, " …").trim(), 160);

@@ -1,5 +1,5 @@
-// Rendering della mappa dei task: grafo SVG a livelli (una corsia per macro fase), tabella e riepiloghi.
-// Ogni testo preso dal piano passa da escapeHtml; classi e attributi derivano solo da insiemi chiusi; colori dal tema.
+// Task map rendering: layered SVG graph (one lane per macro phase), table and summaries.
+// Every text taken from the plan goes through escapeHtml; classes and attributes derive only from closed sets; colors from the theme.
 import {
   Effort, EFFORTS, EFFORT_WEIGHT, Kind, levelize, MapTask, PhaseInfo, TaskMapModel,
 } from "./taskmap";
@@ -8,7 +8,7 @@ import { escapeHtml as e, isValidTaskId, truncate } from "./util";
 const W = 92, H = 32, GX = 44, GY = 8, PAD = 10, LANE_HEAD = 18;
 
 const KIND_TEXT: Record<Kind, string> = {
-  done: "completato", "in-progress": "in corso", review: "in revisione", ready: "pronto", blocked: "bloccato",
+  done: "done", "in-progress": "in progress", review: "in review", ready: "ready", blocked: "blocked",
 };
 const KIND_GLYPH: Record<Kind, string> = {
   done: "&#10003;", "in-progress": "&#9654;", review: "&#9678;", ready: "&#9679;", blocked: "&#9675;",
@@ -16,9 +16,9 @@ const KIND_GLYPH: Record<Kind, string> = {
 const KINDS: Kind[] = ["ready", "in-progress", "review", "blocked", "done"];
 const TIER_CLASS = new Set(["frontier", "standard", "veloce"]);
 const TIER_SHORT: Record<string, string> = { frontier: "fr", standard: "st", veloce: "ve" };
-const EFFORT_TEXT: Record<Effort, string> = { S: "S", M: "M", L: "L", "?": "n/d" };
+const EFFORT_TEXT: Record<Effort, string> = { S: "S", M: "M", L: "L", "?": "n/a" };
 
-const tierClass = (t: string): string => (TIER_CLASS.has(t) ? t : "altro");
+const tierClass = (t: string): string => (TIER_CLASS.has(t) ? t : "other");
 const effLabel = (t: MapTask): string => `${EFFORT_TEXT[t.effort]}${t.effortDeduced ? "~" : ""}`;
 const link = (id: string): boolean => isValidTaskId(id);
 
@@ -26,7 +26,7 @@ interface Placed { t: MapTask; x: number; y: number }
 interface Lane { phase: PhaseInfo; y: number; h: number }
 export interface GraphLayout { placed: Map<string, Placed>; lanes: Lane[]; width: number; height: number; cycle: Set<string> }
 
-/** Layout a livelli: x = profondità di dipendenza, corsia = fase; con `onlyOpen` si ricalcolano i livelli senza i task completati. */
+/** Layered layout: x = dependency depth, lane = phase; with `onlyOpen` the levels are recomputed without the completed tasks. */
 export function layoutGraph(m: TaskMapModel, onlyOpen: boolean): GraphLayout {
   const tasks = onlyOpen ? m.tasks.filter((t) => t.kind !== "done") : m.tasks;
   const level = new Map<string, number>();
@@ -68,10 +68,10 @@ export function layoutGraph(m: TaskMapModel, onlyOpen: boolean): GraphLayout {
 }
 
 function nodeTitle(t: MapTask): string {
-  const bits = [`${t.id}: ${KIND_TEXT[t.kind]}`, `tier ${t.tier || "n/d"}`, `effort ${EFFORT_TEXT[t.effort]}${t.effortDeduced ? " (dedotto dal tier)" : ""}`];
+  const bits = [`${t.id}: ${KIND_TEXT[t.kind]}`, `tier ${t.tier || "n/a"}`, `effort ${EFFORT_TEXT[t.effort]}${t.effortDeduced ? " (inferred from the tier)" : ""}`];
   if (t.harness) bits.push(t.harness);
-  if (t.missing.length) bits.push(`dipendenze mancanti: ${t.missing.join(", ")}`);
-  if (t.cycleDeps.length) bits.push(`ciclo con: ${t.cycleDeps.join(", ")}`);
+  if (t.missing.length) bits.push(`missing dependencies: ${t.missing.join(", ")}`);
+  if (t.cycleDeps.length) bits.push(`cycle with: ${t.cycleDeps.join(", ")}`);
   return `${bits.join(" · ")}. ${truncate(t.description, 200)}`;
 }
 
@@ -84,7 +84,7 @@ function nodeSvg(p: Placed, crit: Set<string>): string {
   return `<g class="n k-${t.kind} t-${tierClass(t.tier)}" data-id="${e(t.id)}"${attrs} transform="translate(${p.x} ${p.y})">` +
     `<title>${e(nodeTitle(t))}</title>${ring}<rect width="${W}" height="${H}" rx="4"/>` +
     `<text class="l" x="6" y="13">${e(t.id)}${warn}</text><text class="g" x="${W - 6}" y="13" text-anchor="end">${KIND_GLYPH[t.kind]}</text>` +
-    `<text class="s" x="6" y="26">${e(TIER_SHORT[t.tier] ?? truncate(t.tier || "n/d", 4))} · ${e(effLabel(t))}</text></g>`;
+    `<text class="s" x="6" y="26">${e(TIER_SHORT[t.tier] ?? truncate(t.tier || "n/a", 4))} · ${e(effLabel(t))}</text></g>`;
 }
 
 function edgeSvg(a: Placed, b: Placed, cyc: boolean, crit: boolean): string {
@@ -95,11 +95,11 @@ function edgeSvg(a: Placed, b: Placed, cyc: boolean, crit: boolean): string {
 
 export function graphSummary(m: TaskMapModel, onlyOpen: boolean): string {
   const n = onlyOpen ? m.tasks.filter((t) => t.kind !== "done").length : m.tasks.length;
-  return `Grafo dei task${onlyOpen ? " non completati" : ""}: ${n} task in ${m.phases.filter((p) => p.total > 0).length} fasi, ` +
-    `${m.edges.length} dipendenze; percorso critico di ${m.critical.length} task`;
+  return `Task graph${onlyOpen ? " (uncompleted only)" : ""}: ${n} tasks in ${m.phases.filter((p) => p.total > 0).length} phases, ` +
+    `${m.edges.length} dependencies; critical path of ${m.critical.length} tasks`;
 }
 
-/** Un grafo SVG (completo o solo non completati); l'elenco testuale equivalente è la tabella. */
+/** An SVG graph (full or uncompleted only); the equivalent text list is the table. */
 export function renderGraph(m: TaskMapModel, onlyOpen: boolean): string {
   const g = layoutGraph(m, onlyOpen);
   const crit = new Set(m.critical);
@@ -123,103 +123,103 @@ export function renderGraph(m: TaskMapModel, onlyOpen: boolean): string {
 const natKey = (id: string): string => id.replace(/\d+/g, (d) => d.padStart(8, "0"));
 const remText = (r: Record<Effort, number>): string => {
   const s = EFFORTS.filter((k) => r[k] > 0).map((k) => `${EFFORT_TEXT[k]} ${r[k]}`);
-  return s.length ? s.join(" · ") : "nessuno";
+  return s.length ? s.join(" · ") : "none";
 };
 
 function bar(done: number, total: number): string {
   const w = 120, f = total ? Math.round((done / total) * w) : 0;
-  return `<svg class="pbar" width="${w}" height="8" viewBox="0 0 ${w} 8" role="img" aria-label="${done} di ${total} completati">` +
+  return `<svg class="pbar" width="${w}" height="8" viewBox="0 0 ${w} 8" role="img" aria-label="${done} of ${total} completed">` +
     `<rect class="track" width="${w}" height="8" rx="2"/><rect class="fillb" width="${f}" height="8" rx="2"/></svg>`;
 }
 
 function phaseTable(m: TaskMapModel): string {
   const rows = m.phases.map((p) =>
-    `<tr><th scope="row">${e(p.id)} ${e(p.name)}${p.derived ? ` <span class="tag" title="${e(p.range)}">dedotta</span>` : ""}</th>` +
-    `<td>${e(p.derived ? "regola" : p.range)}</td><td>${bar(p.done, p.total)} ${p.done}/${p.total}</td>` +
+    `<tr><th scope="row">${e(p.id)} ${e(p.name)}${p.derived ? ` <span class="tag" title="${e(p.range)}">inferred</span>` : ""}</th>` +
+    `<td>${e(p.derived ? "rule" : p.range)}</td><td>${bar(p.done, p.total)} ${p.done}/${p.total}</td>` +
     `<td>${e(remText(p.remaining))}</td><td>${p.remainingWeight}</td><td>${e(p.status)}</td></tr>`).join("");
-  return `<table class="tmt"><caption>Riepilogo per fase</caption><thead><tr><th>Fase</th><th>Intervallo</th><th>Avanzamento</th>` +
-    `<th>Effort residuo</th><th>Peso residuo</th><th>Stato</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return `<table class="tmt"><caption>Summary per phase</caption><thead><tr><th>Phase</th><th>Range</th><th>Progress</th>` +
+    `<th>Remaining effort</th><th>Remaining weight</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function effortTable(m: TaskMapModel): string {
   const rows = EFFORTS.filter((k) => m.effort[k].total > 0).map((k) =>
     `<tr><th scope="row">${EFFORT_TEXT[k]}</th><td>${m.effort[k].total}</td><td>${m.effort[k].deduced}</td>` +
     `<td>${m.effort[k].remaining}</td><td>${m.effort[k].remaining * EFFORT_WEIGHT[k]}</td></tr>`).join("");
-  return `<table class="tmt"><caption>Effort</caption><thead><tr><th>Effort</th><th>Task</th><th>di cui dedotti</th><th>Residui (non completati)</th><th>Peso residuo</th></tr></thead>` +
+  return `<table class="tmt"><caption>Effort</caption><thead><tr><th>Effort</th><th>Task</th><th>of which inferred</th><th>Remaining (uncompleted)</th><th>Remaining weight</th></tr></thead>` +
     `<tbody>${rows}</tbody></table>` +
-    `<p class="dim">Effort letto dalla riga «Effort: S|M|L» della descrizione; se manca è dedotto dal tier (veloce→S, standard→M, frontier→L), marcato «~». ` +
-    `Peso: S=1, M=2, L=4, n/d=2.</p>`;
+    `<p class="dim">Effort read from the «Effort: S|M|L» line of the description; if missing it is inferred from the tier (veloce→S, standard→M, frontier→L), marked «~». ` +
+    `Weight: S=1, M=2, L=4, n/a=2.</p>`;
 }
 
 function anomalies(m: TaskMapModel): string {
   const items: string[] = [];
   const miss = m.tasks.filter((t) => t.missing.length);
-  if (miss.length) items.push(`Dipendenze mancanti: ${miss.map((t) => `${t.id} → ${t.missing.join(", ")}`).join("; ")}`);
+  if (miss.length) items.push(`Missing dependencies: ${miss.map((t) => `${t.id} → ${t.missing.join(", ")}`).join("; ")}`);
   const cyc = m.edges.filter((x) => x.cycle);
-  if (cyc.length) items.push(`Cicli di dipendenze (archi ignorati per livelli e percorso critico): ${cyc.map((x) => `${x.from} → ${x.to}`).join("; ")}`);
-  if (m.duplicates.length) items.push(`Id duplicati (si usa la prima riga): ${[...new Set(m.duplicates)].join(", ")}`);
+  if (cyc.length) items.push(`Dependency cycles (edges ignored for levels and critical path): ${cyc.map((x) => `${x.from} → ${x.to}`).join("; ")}`);
+  if (m.duplicates.length) items.push(`Duplicate ids (the first row is used): ${[...new Set(m.duplicates)].join(", ")}`);
   if (!items.length) return "";
-  return `<div class="banner shared" role="status"><b>Anomalie del piano</b><ul>${items.map((x) => `<li>${e(truncate(x, 600))}</li>`).join("")}</ul></div>`;
+  return `<div class="banner shared" role="status"><b>Plan anomalies</b><ul>${items.map((x) => `<li>${e(truncate(x, 600))}</li>`).join("")}</ul></div>`;
 }
 
 function select(name: string, label: string, opts: [string, string][]): string {
-  return `<label>${e(label)} <select data-flt="${name}"><option value="">tutti</option>` +
+  return `<label>${e(label)} <select data-flt="${name}"><option value="">all</option>` +
     `${opts.map(([v, t]) => `<option value="${e(v)}">${e(t)}</option>`).join("")}</select></label>`;
 }
 
 function table(m: TaskMapModel): string {
   const ph = new Map(m.phases.map((p) => [p.id, p]));
   const harnesses = [...new Set(m.tasks.map((t) => t.harness).filter(Boolean))].sort();
-  const tiers = [...new Set(m.tasks.map((t) => t.tier || "n/d"))].sort();
+  const tiers = [...new Set(m.tasks.map((t) => t.tier || "n/a"))].sort();
   const filters = `<div class="tmbar">` +
-    select("kind", "Stato", KINDS.map((k) => [k, KIND_TEXT[k]])) +
-    select("phase", "Fase", m.phases.filter((p) => p.total).map((p) => [p.id, `${p.id} ${p.name}`])) +
+    select("kind", "Status", KINDS.map((k) => [k, KIND_TEXT[k]])) +
+    select("phase", "Phase", m.phases.filter((p) => p.total).map((p) => [p.id, `${p.id} ${p.name}`])) +
     select("effort", "Effort", EFFORTS.filter((k) => m.effort[k].total).map((k) => [k, EFFORT_TEXT[k]])) +
     select("tier", "Tier", tiers.map((t) => [t, t])) +
     select("harness", "Harness", harnesses.map((h) => [h, h])) +
-    `<label>Testo <input type="search" data-flt="q" maxlength="80" placeholder="id o parole"></label>` +
+    `<label>Text <input type="search" data-flt="q" maxlength="80" placeholder="id or words"></label>` +
     `<span class="dim" id="tmcount" role="status"></span></div>`;
-  const cols = ["ID", "Stato", "Fase", "Effort", "Tier", "Harness", "Livello", "Dipende da", "Descrizione"];
-  const head = cols.map((c, i) => `<th scope="col"><button class="sortb" data-sort="${i}" title="Ordina">${c}</button></th>`).join("");
+  const cols = ["ID", "Status", "Phase", "Effort", "Tier", "Harness", "Level", "Depends on", "Description"];
+  const head = cols.map((c, i) => `<th scope="col"><button class="sortb" data-sort="${i}" title="Sort">${c}</button></th>`).join("");
   const rows = m.tasks.map((t) => {
     const p = ph.get(t.phase);
     const q = `${t.id} ${t.harness} ${t.description}`.toLowerCase().slice(0, 4000);
     const deps = t.deps.length || t.missing.length
-      ? t.deps.map((d) => (t.cycleDeps.includes(d) ? `${d} (ciclo)` : d)).concat(t.missing.map((d) => `${d} (mancante)`)).join(", ") : "-";
+      ? t.deps.map((d) => (t.cycleDeps.includes(d) ? `${d} (cycle)` : d)).concat(t.missing.map((d) => `${d} (missing)`)).join(", ") : "-";
     const idCell = link(t.id)
-      ? `<button class="ic" data-cmd="openTask" data-task="${e(t.id)}" title="Brief, log e azioni del task">${e(t.id)}</button>` : e(t.id);
-    return `<tr data-kind="${t.kind}" data-phase="${e(t.phase)}" data-effort="${e(t.effort)}" data-tier="${e(t.tier || "n/d")}" data-harness="${e(t.harness)}" data-q="${e(q)}">` +
+      ? `<button class="ic" data-cmd="openTask" data-task="${e(t.id)}" title="Task brief, logs and actions">${e(t.id)}</button>` : e(t.id);
+    return `<tr data-kind="${t.kind}" data-phase="${e(t.phase)}" data-effort="${e(t.effort)}" data-tier="${e(t.tier || "n/a")}" data-harness="${e(t.harness)}" data-q="${e(q)}">` +
       `<td data-v="${e(natKey(t.id))}">${idCell}</td><td data-v="${KINDS.indexOf(t.kind)}"><span class="chip k-${t.kind}">${KIND_GLYPH[t.kind]} ${KIND_TEXT[t.kind]}</span></td>` +
       `<td data-v="${e(t.phase)}">${e(t.phase)}${p ? ` <span class="dim">${e(p.name)}</span>` : ""}</td>` +
-      `<td data-v="${EFFORTS.indexOf(t.effort)}">${e(EFFORT_TEXT[t.effort])}${t.effortDeduced ? ' <span class="tag">dedotto</span>' : ""}</td>` +
-      `<td>${e(t.tier || "n/d")}</td><td>${e(t.harness || "-")}</td><td data-v="${t.level}">${t.level}</td><td>${e(deps)}</td>` +
+      `<td data-v="${EFFORTS.indexOf(t.effort)}">${e(EFFORT_TEXT[t.effort])}${t.effortDeduced ? ' <span class="tag">inferred</span>' : ""}</td>` +
+      `<td>${e(t.tier || "n/a")}</td><td>${e(t.harness || "-")}</td><td data-v="${t.level}">${t.level}</td><td>${e(deps)}</td>` +
       `<td>${e(truncate(t.description, 220))}</td></tr>`;
   }).join("");
-  return `${filters}<div class="tmscroll"><table class="tmt" id="tmtable"><caption class="sr">Tutti i task del piano</caption><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  return `${filters}<div class="tmscroll"><table class="tmt" id="tmtable"><caption class="sr">All tasks in the plan</caption><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 function legend(): string {
   const k = KINDS.map((x) => `<span class="chip k-${x}">${KIND_GLYPH[x]} ${KIND_TEXT[x]}</span>`).join(" ");
-  return `<p class="legend">${k} <span class="dim">Bordo spesso: frontier. Bordo normale: standard. Tratteggiato: veloce. ` +
-    `Seconda riga del nodo: tier · effort (~ = dedotto dal tier). Anello arancione e arco spesso: percorso critico. ` +
-    `Arco rosso tratteggiato: ciclo. Passa il mouse o dai il focus a un task per evidenziare antenati e discendenti; clic: menu del task. ` +
-    `«!» accanto all'id: dipendenza mancante o ciclo.</span></p>`;
+  return `<p class="legend">${k} <span class="dim">Thick border: frontier. Normal border: standard. Dashed: veloce. ` +
+    `Second line of the node: tier · effort (~ = inferred from the tier). Orange ring and thick edge: critical path. ` +
+    `Red dashed edge: cycle. Hover or focus a task to highlight ancestors and descendants; click: task menu. ` +
+    `«!» next to the id: missing dependency or cycle.</span></p>`;
 }
 
-/** Corpo della pagina (senza html/head). `planText` nullo: piano assente. */
+/** Page body (without html/head). `planText` null: plan absent. */
 export function renderTaskMapBody(m: TaskMapModel | null): string {
-  if (!m) return `<h2>Mappa dei task</h2><p class="warnt">PLAN.md non trovato nel repository osservato.</p>`;
-  if (m.tasks.length === 0) return `<h2>Mappa dei task</h2><p class="dim">Il piano non contiene task.</p>`;
+  if (!m) return `<h2>Task map</h2><p class="warnt">PLAN.md not found in the observed repository.</p>`;
+  if (m.tasks.length === 0) return `<h2>Task map</h2><p class="dim">The plan contains no tasks.</p>`;
   const open = m.tasks.filter((t) => t.kind !== "done").length;
   const crit = m.critical.length
-    ? `<p><b>Percorso critico</b> (peso ${m.criticalWeight}): ${m.critical.map((id) => e(id)).join(" → ")}</p>` : `<p class="dim">Nessun task da completare: nessun percorso critico.</p>`;
-  const head = `<h2>Mappa dei task</h2><p>${m.tasks.length} task, ${m.tasks.length - open} completati, ${open} da completare, ${m.edges.length} dipendenze.</p>`;
-  const toolbar = `<div class="tmbar"><span role="tablist" aria-label="Viste">` +
-    `<button class="tm-tab" role="tab" data-tm-tab="graph">Grafo</button><button class="tm-tab" role="tab" data-tm-tab="table">Tabella</button></span>` +
-    `<label><input type="checkbox" id="tmonly"> Solo non completati</label>` +
-    `<span class="tmzoom" data-zoom-group><button data-z="out" title="Riduci" aria-label="Riduci">&minus;</button><button data-z="fit" title="Adatta alla larghezza">Adatta</button><button data-z="in" title="Ingrandisci" aria-label="Ingrandisci">+</button></span></div>`;
+    ? `<p><b>Critical path</b> (weight ${m.criticalWeight}): ${m.critical.map((id) => e(id)).join(" → ")}</p>` : `<p class="dim">No task left to complete: no critical path.</p>`;
+  const head = `<h2>Task map</h2><p>${m.tasks.length} tasks, ${m.tasks.length - open} completed, ${open} to complete, ${m.edges.length} dependencies.</p>`;
+  const toolbar = `<div class="tmbar"><span role="tablist" aria-label="Views">` +
+    `<button class="tm-tab" role="tab" data-tm-tab="graph">Graph</button><button class="tm-tab" role="tab" data-tm-tab="table">Table</button></span>` +
+    `<label><input type="checkbox" id="tmonly"> Only uncompleted</label>` +
+    `<span class="tmzoom" data-zoom-group><button data-z="out" title="Zoom out" aria-label="Zoom out">&minus;</button><button data-z="fit" title="Fit to width">Fit</button><button data-z="in" title="Zoom in" aria-label="Zoom in">+</button></span></div>`;
   const panels = `<div class="tm-panel" data-tm-panel="graph">${legend()}<div class="tmdet" id="tmdet" role="status"></div>` +
-    `<div class="tmwrap" id="tmwrap" tabindex="0" aria-label="Grafo dei task, scorrevole">${renderGraph(m, false)}${renderGraph(m, true)}</div></div>` +
+    `<div class="tmwrap" id="tmwrap" tabindex="0" aria-label="Task graph, scrollable">${renderGraph(m, false)}${renderGraph(m, true)}</div></div>` +
     `<div class="tm-panel" data-tm-panel="table" hidden>${table(m)}</div>`;
   return `<div id="tm">${head}${anomalies(m)}${crit}${effortTable(m)}${phaseTable(m)}${toolbar}${panels}</div>`;
 }
@@ -249,7 +249,7 @@ export const TASKMAP_CSS = `.tmt{border-collapse:collapse;margin:6px 0;font-size
 .tmg .n .s{fill:var(--vscode-descriptionForeground);font-size:10px}
 .tmg .n.t-frontier rect:not(.ring){stroke-width:3.5}
 .tmg .n.t-veloce rect:not(.ring){stroke-dasharray:4 3}
-.tmg .n.t-altro rect:not(.ring){stroke-dasharray:1 3}
+.tmg .n.t-other rect:not(.ring){stroke-dasharray:1 3}
 .tmg .n .ring{fill:none;stroke:var(--vscode-charts-orange,#e90);stroke-width:2}
 .tmg .n[data-cmd]{cursor:pointer}.tmg .n:focus{outline:none}.tmg .n:focus rect:not(.ring){stroke-width:4;stroke-opacity:1}
 .tmg .k-done rect:not(.ring),.chip.k-done{fill:var(--vscode-charts-green,#3a3);background:var(--vscode-charts-green,#3a3)}
@@ -309,7 +309,7 @@ for(var i=0;i<rows.length;i++){var r=rows[i],ok=!(S.only&&r.getAttribute('data-k
 if(ok&&f.kind&&r.getAttribute('data-kind')!==f.kind)ok=false;if(ok&&f.phase&&r.getAttribute('data-phase')!==f.phase)ok=false;
 if(ok&&f.effort&&r.getAttribute('data-effort')!==f.effort)ok=false;if(ok&&f.tier&&r.getAttribute('data-tier')!==f.tier)ok=false;
 if(ok&&f.harness&&r.getAttribute('data-harness')!==f.harness)ok=false;if(ok&&q&&(r.getAttribute('data-q')||'').indexOf(q)<0)ok=false;
-r.hidden=!ok;if(ok)shown++;}cnt.textContent=shown+' di '+rows.length+' task';}
+r.hidden=!ok;if(ok)shown++;}cnt.textContent=shown+' of '+rows.length+' tasks';}
 function sortRows(){if(!S.sort)return;var c=S.sort.col,d=S.sort.dir<0?-1:1,rows=Array.prototype.slice.call(tb.rows);
 function v(r){var cell=r.cells[c];return cell.getAttribute('data-v')!==null?cell.getAttribute('data-v'):cell.textContent;}
 rows.sort(function(a,b){var x=v(a),y=v(b),nx=Number(x),ny=Number(y);var r=(x!==''&&y!==''&&!isNaN(nx)&&!isNaN(ny))?nx-ny:(x<y?-1:x>y?1:0);return r*d||(a.cells[0].getAttribute('data-v')<b.cells[0].getAttribute('data-v')?-1:1);});

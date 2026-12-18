@@ -29,12 +29,12 @@ function snap(over: Record<string, unknown> = {}): Snapshot {
 const plan = (inProgress: unknown[], review: unknown[] = [], ready: unknown[] = [], blocked: unknown[] = []) =>
   ok({ counts: {}, inProgress, review, ready, blocked });
 
-test("mappa: engine con quota, detentore e stato", () => {
+test("map: engines with quota, holder and state", () => {
   const m = buildMap(snap());
   const claude = m.nodes.find((n) => n.id === "e:claude-code")!;
   assert.equal(claude.holder, true);
   assert.equal(claude.state, "ok");
-  assert.match(claude.sub, /70% residua/);
+  assert.match(claude.sub, /70% remaining/);
   assert.equal(m.nodes.find((n) => n.id === "e:antigravity")!.state, "low");
   assert.equal(m.nodes.find((n) => n.id === "e:copilot")!.holder, false);
   assert.equal(normHarness("Claude Code"), "claude-code");
@@ -42,7 +42,7 @@ test("mappa: engine con quota, detentore e stato", () => {
   assert.equal(formatDuration(7200), "2 h");
 });
 
-test("mappa: engine esaurito", () => {
+test("map: exhausted engine", () => {
   const s = snap({ relay: ok({ kind: "ok", status: { holder: "antigravity", reason: "", since: null, lastEvent: "", claudeUsed5h: 100,
     claudeUsed7d: 40, claudeExhaustedUntil: NOW + 600, yieldRequestedAt: null, antigravity: null } }) });
   const m = buildMap(s);
@@ -50,7 +50,7 @@ test("mappa: engine esaurito", () => {
   assert.equal(m.nodes.find((n) => n.id === "e:antigravity")!.holder, true);
 });
 
-test("mappa: lock, branch e processo collegano il task alla sorgente", () => {
+test("map: lock, branch and process link the task to its source", () => {
   const s = snap({
     sessions: ok([sess("a1", "claude-code", "agent/claude-code/T1"), sess("a2", "claude-code", "agent/claude-code/T2"), sess("old", "claude-code", "x", false)]),
     locks: ok([{ task: "T1", session: "a1", active: true, since: NOW - 600 }]),
@@ -70,7 +70,7 @@ test("mappa: lock, branch e processo collegano il task alla sorgente", () => {
   assert.equal(m.stalled, 0);
 });
 
-test("mappa: task in-progress senza nessuno e fermo", () => {
+test("map: in-progress task with nobody working on it is stalled", () => {
   const m = buildMap(snap({ plan: plan([task("T9", "in-progress", "antigravity")], [task("T8", "review", "claude-code")]) }));
   const t = m.nodes.find((n) => n.id === "t:T9")!;
   assert.equal(t.state, "stalled");
@@ -82,7 +82,7 @@ test("mappa: task in-progress senza nessuno e fermo", () => {
   assert.equal(m.edges.find((x) => x.to === "t:T8")?.kind, "review");
 });
 
-test("mappa: processo morto assente; un processo vivo regge il task del suo harness", () => {
+test("map: dead process absent; a live process supports the task of its harness", () => {
   const dead = [{ harness: "antigravity", pid: 7, alive: false, since: 1, model: "", task: "" }];
   const live = [{ harness: "antigravity", pid: 7, alive: true, since: 1, model: "", task: "" }];
   const p = plan([task("T5", "in-progress", "antigravity")]);
@@ -100,11 +100,11 @@ test("mappa: processo morto assente; un processo vivo regge il task del suo harn
   assert.deepEqual(parseRelayProcs("rotto", () => true), []);
 });
 
-test("mappa: pronti e in attesa compressi", () => {
+test("map: ready and waiting collapsed", () => {
   const m = buildMap(snap({ plan: plan([], [], [task("T1", "todo", ""), task("T2", "todo", "", { tier: "frontier" })],
     [{ task: task("T3", "todo", ""), waiting: ["T1"] }]) }));
   const w = m.nodes.find((n) => n.id === "w:ready")!;
-  assert.equal(w.label, "2 pronti in attesa");
+  assert.equal(w.label, "2 ready, waiting");
   assert.match(w.sub, /frontier 1 · standard 1/);
   assert.ok(m.nodes.some((n) => n.id === "w:blocked"));
 });
@@ -117,7 +117,7 @@ const withStrategy = (strategy: unknown, over: Record<string, unknown> = {}): Sn
 const entry = (id: string, extra = {}) =>
   ({ id, stato: "todo", tier: "standard", effort: "M", engine: "copilot", wait: false, reason: "adeguato, costo minimo", model: "kimi-k2", ...extra });
 
-test("mappa: task todo lavorato da Copilot compare con arco animato", () => {
+test("map: todo task worked by Copilot appears with an animated edge", () => {
   const s = snap({
     procs: ok([{ harness: "copilot", pid: 5, alive: true, since: NOW - 300, model: "kimi", task: "T106" }]),
     plan: plan([], [], [task("T106", "todo", "")]),
@@ -127,19 +127,19 @@ test("mappa: task todo lavorato da Copilot compare con arco animato", () => {
   assert.equal(n.state, "working");
   assert.ok(m.edges.some((x) => x.from === "p:copilot" && x.to === "t:T106" && x.kind === "work"));
   assert.ok(!m.nodes.some((x) => x.id === "w:ready"));
-  // anche un task in attesa di dipendenze, se lavorato da una sessione con branch agent/...
+  // also a task waiting for dependencies, if worked by a session with branch agent/...
   const m2 = buildMap(snap({
     sessions: ok([sess("a1", "claude-code", "agent/claude-code/T9")]),
     plan: plan([], [], [], [{ task: task("T9", "todo", ""), waiting: ["T1"] }]),
   }));
   assert.equal(m2.nodes.find((x) => x.id === "t:T9")!.state, "working");
   assert.ok(m2.edges.some((x) => x.to === "t:T9" && x.kind === "work"));
-  // un task done non compare
+  // a done task does not appear
   assert.ok(!buildMap(snap({ procs: ok([{ harness: "copilot", pid: 5, alive: true, since: null, model: "", task: "T7" }]),
     plan: plan([], [], []) })).nodes.some((x) => x.id === "t:T7"));
 });
 
-test("mappa: coda dalla strategia con engine, attesa e +N", () => {
+test("map: queue from the strategy with engine, wait and +N", () => {
   const strat = [entry("T1"), entry("T2", { engine: "", wait: true, reason: "attesa del ripristino: claude-code", model: "" }),
     ...[3, 4, 5, 6, 7, 8].map((i) => entry(`T${i}`, { engine: "antigravity", model: "" }))];
   const m = buildMap(withStrategy(strat, { plan: plan([], [], [task("T1", "todo", "")]) }));
@@ -147,20 +147,20 @@ test("mappa: coda dalla strategia con engine, attesa e +N", () => {
   assert.match(q1.sub, /→ copilot \(kimi-k2\)/);
   assert.ok(m.edges.some((x) => x.from === "e:copilot" && x.to === "q:T1" && x.kind === "queue"));
   const q2 = m.nodes.find((x) => x.id === "q:T2")!;
-  assert.match(q2.sub, /attesa: attesa del ripristino/);
+  assert.match(q2.sub, /waiting: attesa del ripristino/);
   assert.match(q2.title, /attesa del ripristino: claude-code/);
   assert.ok(!m.edges.some((x) => x.to === "q:T2"));
   assert.equal(m.nodes.filter((x) => x.id.startsWith("q:")).length, 6);
-  assert.equal(m.nodes.find((x) => x.id === "w:more")!.label, "+2 in coda");
+  assert.equal(m.nodes.find((x) => x.id === "w:more")!.label, "+2 queued");
   assert.ok(!m.nodes.some((x) => x.id === "w:ready"));
-  // una voce già nodo (task in corso) non si ripete in coda
+  // an entry that is already a node (task in progress) is not repeated in the queue
   const m2 = buildMap(withStrategy([entry("T1", { stato: "in-progress" })], { plan: plan([task("T1", "in-progress", "claude-code")]) }));
   assert.ok(!m2.nodes.some((x) => x.id === "q:T1"));
 });
 
-test("mappa: senza strategia resta il nodo compresso", () => {
+test("map: without a strategy the collapsed node remains", () => {
   const m = buildMap(withStrategy(undefined, { plan: plan([], [], [task("T1", "todo", "")]) }));
-  assert.equal(m.nodes.find((x) => x.id === "w:ready")!.label, "1 pronti in attesa");
+  assert.equal(m.nodes.find((x) => x.id === "w:ready")!.label, "1 ready, waiting");
 });
 
 test("relay: strategia difensiva", () => {
@@ -175,7 +175,7 @@ test("relay: strategia difensiva", () => {
     [{ id: "T5", stato: "", tier: "", effort: "", engine: "copilot", wait: false, reason: "ok", model: "" }]);
 });
 
-test("svg: il motivo dell'attesa è scappato", () => {
+test("svg: the wait reason is escaped", () => {
   const evil = `<img src=x onerror=alert(1)> "q" & <b>`;
   const html = renderMap(withStrategy([entry("T2", { engine: "", wait: true, reason: evil, model: "" })],
     { plan: plan([], [], [task("T2", "todo", "")]) }), false);
@@ -203,7 +203,7 @@ test("svg: nomi malevoli scappati", () => {
   assert.ok(renderMap(s, false).includes('data-task="T1"'));
 });
 
-test("svg: layout deterministico, accessibile, senza risorse esterne", () => {
+test("svg: deterministic layout, accessible, no external resources", () => {
   const s = snap({
     sessions: ok([sess("a1", "claude-code", "agent/claude-code/T1"), sess("a2", "antigravity", "agent/antigravity/T2")]),
     plan: plan([task("T1", "in-progress", "claude-code"), task("T2", "in-progress", "antigravity")]),
@@ -212,14 +212,14 @@ test("svg: layout deterministico, accessibile, senza risorse esterne", () => {
   const a = renderMap(s, false);
   assert.equal(renderMap(s, false), a);
   assert.equal(renderMap(structuredClone(s), false), a);
-  assert.match(a, /role="img" aria-label="Mappa degli agenti: 3 engine, 2 tra sessioni e processi attivi, 2 task/);
+  assert.match(a, /role="img" aria-label="Agent map: 3 engines, 2 active sessions and processes, 2 tasks/);
   assert.match(a, /<ul class="maplist">/);
   assert.ok(!/https?:|href=|<image|style="/.test(a));
   assert.ok(a.includes('class="edge work"'));
   assert.ok(renderMap(s, true).includes('class="agentmap compact"'));
 });
 
-test("mappa: task interrotto dall'utente marcato e cliccabile se ha log", () => {
+test("map: task stopped by the user is marked and clickable if it has logs", () => {
   const s = snap({
     plan: plan([task("T7", "in-progress", "copilot")]),
     stopped: { T7: NOW - 10 }, logs: { T7: 2 },
@@ -230,12 +230,12 @@ test("mappa: task interrotto dall'utente marcato e cliccabile se ha log", () => 
   assert.match(n.sub, /INTERROTTO/);
   assert.equal(m.stalled, 0);
   const svg = renderMap(s, false);
-  assert.match(svg, /data-cmd="openTask" data-task="T7"/); // cliccabile per i log anche senza brief
-  assert.match(svg, /interrotto/);
+  assert.match(svg, /data-cmd="openTask" data-task="T7"/); // clickable for the logs even without a brief
+  assert.match(svg, /stopped/);
   assert.doesNotMatch(renderMap(snap({ plan: plan([task("T8", "in-progress", "copilot")]) }), false), /data-cmd="openTask" data-task="T8"/);
 });
 
-test("svg: pulsanti avvia task e avvia paralleli nella mappa completa", () => {
+test("svg: start-task and start-in-parallel buttons in the full map", () => {
   const s = withStrategy([entry("T2"), entry("T3")], {
     plan: plan([], [], [
       task("T2", "todo", "", { files: "`a.ts`", description: "Primo" }),

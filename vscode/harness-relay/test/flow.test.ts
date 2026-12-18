@@ -26,21 +26,21 @@ function makeSnap(over: Record<string, unknown> = {}): Snapshot {
   } as unknown as Snapshot;
 }
 
-test("flowsvg: contiene harness, modelli per tier, fasi e scenari", () => {
+test("flowsvg: contains harnesses, models per tier, phases and scenarios", () => {
   const html = renderFlowView(makeSnap());
   for (const needle of [
     "Claude Code", "Antigravity", "Copilot CLI", "Codex",
     "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5",
     "gemini-4-carbon-high", "gemini-4-neon-medium", "gemini-4-hydrogen-medium",
     "nvidia/moonshotai/kimi-k3.1-pro", "nvidia/nvidia/nemotron-3-ultra-550b-a55b",
-    "1. Pianificazione", "2. Coding &amp; Worktree", "3. Sicurezza &amp; Segreti", "4. Revisione &amp; Escalation", "5. Merge &amp; Handoff",
-    "Ciclo Standard", "Relay &amp; Quota", "Sicurezza &amp; Sandbox", "Bocciatura &amp; Escalation",
+    "1. Planning", "2. Coding &amp; Worktree", "3. Security &amp; Secrets", "4. Review &amp; Escalation", "5. Merge &amp; Handoff",
+    "Standard Cycle", "Relay &amp; Quota", "Security &amp; Sandbox", "Rejection &amp; Escalation",
   ]) {
-    assert.ok(html.includes(needle), `manca: ${needle}`);
+    assert.ok(html.includes(needle), `missing: ${needle}`);
   }
 });
 
-test("flowsvg: scenario live segue quota esaurita e revisioni", () => {
+test("flowsvg: live scenario follows exhausted quota and reviews", () => {
   const relayHtml = renderFlowView(makeSnap({
     relay: ok({
       kind: "ok",
@@ -63,7 +63,7 @@ test("flowsvg: scenario live segue quota esaurita e revisioni", () => {
   assert.match(reviewHtml, /data-live-scenario="reject"/);
 });
 
-test("renderMapHtml: espone entrambe le viste con tab, nonce CSP ed escaping", () => {
+test("renderMapHtml: exposes both views with tabs, CSP nonce and escaping", () => {
   const evil = makeSnap({
     relay: ok({
       kind: "ok",

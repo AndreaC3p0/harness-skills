@@ -1,480 +1,480 @@
-# Richiesta: regole globali per agenti di sviluppo multi-harness
+# Request: global rules for multi-harness development agents
 
-## Obiettivo
+## Goal
 
-Genera un insieme di **regole globali** valide per ogni harness di sviluppo con agenti
-(Claude Code, Antigravity IDE, GitHub Copilot, Codex e altri), in modo che più harness
-possano lavorare **in parallelo sullo stesso progetto e sulla stessa macchina** senza
-pestarsi i piedi, con risultati verificati, storia git pulita e consumo di token contenuto.
+Generate a set of **global rules** valid for every agent-based development harness
+(Claude Code, Antigravity IDE, GitHub Copilot, Codex and others), so that several harnesses
+can work **in parallel on the same project and on the same machine** without
+getting in each other's way, with verified results, a clean git history and contained token
+consumption.
 
-## Output atteso
+## Expected output
 
-1. **Una sola fonte di verità**: un file di regole canonico (`AGENTS.md`), scritto in
-   modo neutro rispetto all'harness.
-2. **Adattatori per harness**: per ciascun harness, il file di regole nativo che punta o
-   rimanda al file canonico (symlink, import o copia generata), sia a livello globale
-   (utente) sia di progetto. Posizioni note, da riverificare sulla documentazione
-   corrente al momento della generazione:
+1. **A single source of truth**: one canonical rules file (`AGENTS.md`), written in a
+   harness-neutral way.
+2. **Per-harness adapters**: for each harness, the native rules file that points or
+   refers to the canonical file (symlink, import or generated copy), both at global
+   (user) level and at project level. Known locations, to be re-verified against the
+   current documentation at generation time:
 
-   | Harness        | Globale                                   | Progetto                                   |
+   | Harness        | Global                                    | Project                                    |
    |----------------|-------------------------------------------|--------------------------------------------|
-   | Claude Code    | `~/.claude/CLAUDE.md`                     | `CLAUDE.md` (può importare `@AGENTS.md`)   |
+   | Claude Code    | `~/.claude/CLAUDE.md`                     | `CLAUDE.md` (can import `@AGENTS.md`)      |
    | Codex          | `~/.codex/AGENTS.md`                      | `AGENTS.md`                                |
-   | GitHub Copilot | da verificare                             | `.github/copilot-instructions.md`, `AGENTS.md` |
-   | Antigravity    | `~/.gemini/GEMINI.md` o `~/.gemini/AGENTS.md` | `AGENTS.md`, `GEMINI.md`, `.agents/rules/*.md` |
+   | GitHub Copilot | to be verified                            | `.github/copilot-instructions.md`, `AGENTS.md` |
+   | Antigravity    | `~/.gemini/GEMINI.md` or `~/.gemini/AGENTS.md` | `AGENTS.md`, `GEMINI.md`, `.agents/rules/*.md` |
 
-   Attenzione: Antigravity e Gemini CLI condividono `~/.gemini/GEMINI.md`.
-3. **Script di installazione/verifica** idempotente che installa le regole, controlla i
-   prerequisiti, cerca aggiornamenti e segnala cosa manca.
-4. **Template** dei file di coordinamento (piano, handoff, registro harness) descritti sotto.
+   Note: Antigravity and Gemini CLI share `~/.gemini/GEMINI.md`.
+3. **Idempotent install/verify script** that installs the rules, checks the
+   prerequisites, looks for updates and reports what is missing.
+4. **Templates** of the coordination files (plan, handoff, harness registry) described below.
 
-Le regole devono essere imperative, brevi e verificabili: ogni regola dice cosa fare,
-quando e come si controlla che sia stata rispettata.
+Rules must be imperative, short and verifiable: each rule says what to do,
+when, and how to check that it was followed.
 
-## Lingua
+## Language
 
-- Regole generate, messaggi di commit, piano e handoff sono scritti nella **lingua di
-  sistema**, ricavata dalla locale (`LC_ALL`, `LC_MESSAGES`, `LANG`).
-- Se la locale non è impostata o è `C`/`POSIX`, usa l'**inglese**.
+- Generated rules, commit messages, plan and handoff are written in the **system
+  language**, derived from the locale (`LC_ALL`, `LC_MESSAGES`, `LANG`).
+- If the locale is unset or is `C`/`POSIX`, use **English**.
 
-## Regole da generare
+## Rules to generate
 
-### 1. Prerequisiti e repository
+### 1. Prerequisites and repository
 
-- Verifica che `git` sia installato; se manca, installalo con il gestore pacchetti del
-  sistema (vedi *Guardrail*: un'installazione di sistema richiede conferma).
-- Ogni progetto deve essere un repository git. Se non lo è: `git init`, `.gitignore`
-  adeguato allo stack (vedi regola 2), commit iniziale.
+- Check that `git` is installed; if missing, install it with the system's package
+  manager (see *Guardrails*: a system installation requires confirmation).
+- Every project must be a git repository. If it is not: `git init`, a `.gitignore`
+  suited to the stack (see rule 2), initial commit.
 
-### 2. Gestione automatica di `.gitignore`
+### 2. Automatic `.gitignore` management
 
-L'agente decide da solo cosa versionare e cosa ignorare, seguendo queste regole, e
-chiede solo nei casi dubbi.
+The agent decides on its own what to version and what to ignore, following these rules, and
+asks only in doubtful cases.
 
-- **Creazione**: alla creazione del repository e quando cambia lo stack (nuovo
-  linguaggio, framework, package manager), genera o integra `.gitignore` partendo dai
-  template ufficiali per lo stack (es. `github/gitignore`). Integra sempre: mai
-  sovrascrivere voci esistenti.
-- **Sempre ignorati**:
-  - segreti e credenziali: `.env`, `.env.*` (tranne `.env.example`), chiavi (`*.pem`,
-    `*.key`), file di credenziali, token;
-  - dipendenze installate: `node_modules/`, `.venv/`, `vendor/` quando non è versionato
-    per scelta del progetto;
-  - output di build, coverage, cache, log, file temporanei;
-  - configurazioni locali degli harness (es. `.claude/settings.local.json`) e cache
-    degli strumenti di ottimizzazione token;
-  - worktree creati dentro il repository (es. `.worktrees/`); meglio ancora crearli
-    fuori dal repository.
-- **Sempre versionati** (mai ignorati):
-  - file di regole e adattatori degli harness (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`,
+- **Creation**: when creating the repository and when the stack changes (new
+  language, framework, package manager), generate or extend `.gitignore` starting from the
+  official templates for the stack (e.g. `github/gitignore`). Always extend: never
+  overwrite existing entries.
+- **Always ignored**:
+  - secrets and credentials: `.env`, `.env.*` (except `.env.example`), keys (`*.pem`,
+    `*.key`), credentials files, tokens;
+  - installed dependencies: `node_modules/`, `.venv/`, `vendor/` when it is not versioned
+    by the project's choice;
+  - build output, coverage, caches, logs, temporary files;
+  - local harness configuration (e.g. `.claude/settings.local.json`) and token-optimization
+    tool caches;
+  - worktrees created inside the repository (e.g. `.worktrees/`); better still, create
+    them outside the repository.
+- **Always versioned** (never ignored):
+  - harness rules files and adapters (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`,
     `.github/copilot-instructions.md`, `.agents/rules/`);
-  - piano e handoff (`.agents/PLAN.md`, `.agents/HANDOFF.md`);
-  - configurazioni condivise degli harness (es. `.claude/settings.json`);
-  - lockfile dei package manager e file necessari a riprodurre build e test;
-  - `.env.example` e gli altri template senza valori reali.
-- **Dove scrivere la regola di esclusione**:
-  - `.gitignore` del progetto: file generati dal progetto, comuni a chiunque lo cloni;
-  - `.git/info/exclude`: file locali di quella sola copia di lavoro;
-  - ignore globale dell'utente (`core.excludesFile`, default `~/.config/git/ignore`):
-    file del sistema operativo e degli editor (`.DS_Store`, `.idea/`, `*.swp`), che non
-    vanno nel `.gitignore` del progetto.
-- **Controllo prima di ogni commit**:
-  - esamina `git status` e classifica ogni file non tracciato: da versionare, da
-    ignorare (aggiungendo la regola) o dubbio (chiedi). Mai `git add -A` alla cieca;
-  - esegui una scansione dei segreti (es. `gitleaks`) sui file in commit;
-  - i file binari grandi (soglia da definire, es. 5 MB) vanno in Git LFS o ignorati, su
-    conferma dell'utente.
-- **File già tracciati che vanno ignorati**: aggiungi la regola e rimuovili dall'indice
-  con `git rm --cached`, lasciandoli sul disco. Se è un segreto, avvisa l'utente: resta
-  nella storia e va revocato; riscrivere la storia richiede conferma.
-- **Verifica**: controlla l'effetto di ogni nuova regola con `git check-ignore -v <file>`
-  e `git status --ignored`, e che nessun file della lista *Sempre versionati* risulti
-  ignorato.
-- **Struttura del file**: sezioni commentate per categoria (segreti, dipendenze, build,
-  harness, …), voci in ordine alfabetico dentro ogni sezione e una voce per riga, così
-  le modifiche di harness paralleli non vanno in conflitto. Le negazioni (`!…`) vanno in
-  fondo alla sezione, perché in `.gitignore` vince l'ultima regola.
+  - plan and handoff (`.agents/PLAN.md`, `.agents/HANDOFF.md`);
+  - shared harness configuration (e.g. `.claude/settings.json`);
+  - package-manager lockfiles and files needed to reproduce builds and tests;
+  - `.env.example` and other templates without real values.
+- **Where to write the exclusion rule**:
+  - the project's `.gitignore`: files generated by the project, common to anyone who clones it;
+  - `.git/info/exclude`: local files of that single working copy;
+  - the user's global ignore (`core.excludesFile`, default `~/.config/git/ignore`):
+    operating-system and editor files (`.DS_Store`, `.idea/`, `*.swp`), which do not
+    belong in the project's `.gitignore`.
+- **Check before every commit**:
+  - examine `git status` and classify each untracked file: to version, to
+    ignore (adding the rule) or doubtful (ask). Never a blind `git add -A`;
+  - run a secret scan (e.g. `gitleaks`) on the files being committed;
+  - large binary files (threshold to be defined, e.g. 5 MB) go to Git LFS or are ignored, on
+    the user's confirmation.
+- **Already-tracked files that should be ignored**: add the rule and remove them from the index
+  with `git rm --cached`, leaving them on disk. If it is a secret, warn the user: it stays
+  in the history and must be revoked; rewriting history requires confirmation.
+- **Verification**: check the effect of each new rule with `git check-ignore -v <file>`
+  and `git status --ignored`, and that no file in the *Always versioned* list turns out to be
+  ignored.
+- **File structure**: commented sections by category (secrets, dependencies, build,
+  harness, …), entries in alphabetical order within each section and one entry per line, so
+  that changes from parallel harnesses do not conflict. Negations (`!…`) go at the
+  end of the section, because in `.gitignore` the last rule wins.
 
-### 3. Sicurezza by design
+### 3. Security by design
 
-In progettazione la sicurezza ha **sempre la precedenza** su comodità, velocità di
-sviluppo e prestazioni. Non si aggiunge dopo: si progetta dall'inizio.
+In design, security **always takes precedence** over convenience, development speed
+and performance. It is not added afterwards: it is designed in from the start.
 
-- **Modello delle minacce nel piano**: ogni piano include una sezione di sicurezza,
-  proporzionata al progetto, con dati e risorse da proteggere, punti di ingresso,
-  confini di fiducia, minacce principali (es. STRIDE) e contromisure. Ogni contromisura
-  diventa un task o un criterio di accettazione di un task.
-- **Principi da applicare**:
-  - privilegio minimo per utenti, servizi, token e processi;
-  - negazione di default: tutto è vietato finché non è esplicitamente permesso;
-  - configurazioni predefinite sicure, superficie d'attacco minima, difesa in profondità;
-  - in caso di errore il sistema si chiude in modo sicuro, senza esporre dettagli interni.
-- **Scelte progettuali obbligatorie**:
-  - validazione degli input a ogni confine di fiducia; query parametrizzate; nessun
-    comando shell composto concatenando input esterni;
-  - autenticazione e autorizzazione con librerie consolidate, controllate lato server a
-    ogni richiesta; mai crittografia scritta in proprio;
-  - segreti mai nel codice né nei log: variabili d'ambiente o secret manager;
-  - dati personali e sensibili ridotti al minimo, cifrati in transito e, se sensibili,
-    a riposo; log senza segreti né dati personali;
-  - dipendenze mantenute, con versioni fissate e controllate per vulnerabilità note;
-  - nelle applicazioni che usano LLM o agenti: input esterni trattati come non fidati
-    (prompt injection), permessi degli strumenti ridotti al minimo.
-- **Riferimenti**: OWASP ASVS e OWASP Top 10 per le applicazioni web, OWASP Top 10 per
-  le applicazioni LLM quando pertinente.
-- **Modello**: i task che toccano autenticazione, autorizzazione, crittografia, gestione
-  dei segreti o dati sensibili sono sempre di complessità massima e usano il tier
-  frontier, sia per l'esecuzione sia per la revisione, salvo la delega di esecuzione
-  decisa dall'utente (regola 4); la revisione resta frontier.
-- **Verifica**: la validazione (regola 5) include analisi statica di sicurezza (SAST),
-  scansione delle dipendenze e dei segreti, e test che dimostrano le contromisure del
-  modello delle minacce. La revisione finale controlla esplicitamente la sicurezza.
-- **Deroghe**: una scelta meno sicura si adotta solo con approvazione esplicita
-  dell'utente, ed è registrata nel piano e nell'handoff con motivo, rischio accettato e
-  condizioni per rimuoverla.
+- **Threat model in the plan**: every plan includes a security section,
+  proportionate to the project, with data and assets to protect, entry points,
+  trust boundaries, main threats (e.g. STRIDE) and countermeasures. Every countermeasure
+  becomes a task or an acceptance criterion of a task.
+- **Principles to apply**:
+  - least privilege for users, services, tokens and processes;
+  - deny by default: everything is forbidden until explicitly allowed;
+  - secure default configurations, minimal attack surface, defense in depth;
+  - on error the system fails safe, without exposing internal details.
+- **Mandatory design choices**:
+  - input validation at every trust boundary; parameterized queries; no shell
+    command built by concatenating external input;
+  - authentication and authorization with established libraries, checked server-side on
+    every request; never home-grown cryptography;
+  - secrets never in code or logs: environment variables or a secret manager;
+  - personal and sensitive data kept to a minimum, encrypted in transit and, if sensitive,
+    at rest; logs without secrets or personal data;
+  - dependencies maintained, with pinned versions and checked for known vulnerabilities;
+  - in applications that use LLMs or agents: external input treated as untrusted
+    (prompt injection), tool permissions reduced to the minimum.
+- **References**: OWASP ASVS and OWASP Top 10 for web applications, OWASP Top 10 for
+  LLM applications when relevant.
+- **Model**: tasks that touch authentication, authorization, cryptography, secret
+  management or sensitive data are always of maximum complexity and use the frontier
+  tier, both for execution and for review, except for the execution delegation
+  decided by the user (rule 4); review stays frontier.
+- **Verification**: validation (rule 5) includes static application security testing (SAST),
+  dependency and secret scanning, and tests that demonstrate the threat model's
+  countermeasures. The final review explicitly checks security.
+- **Exceptions**: a less safe choice is adopted only with the user's explicit
+  approval, and is recorded in the plan and in the handoff with reason, accepted risk and
+  conditions for removing it.
 
-### 4. Selezione dei modelli
+### 4. Model selection
 
-Definisci una politica che assegna il modello in base alla fase e alla complessità:
+Define a policy that assigns the model according to phase and complexity:
 
-| Fase                           | Modello                                   |
+| Phase                          | Model                                     |
 |--------------------------------|-------------------------------------------|
-| Pianificazione e architettura  | tier frontier (il più capace disponibile) |
-| Esecuzione dei task            | tier adeguato alla complessità del task   |
-| Revisione e validazione finale | tier frontier                             |
+| Planning and architecture      | frontier tier (the most capable available) |
+| Task execution                 | tier suited to the task's complexity      |
+| Final review and validation    | frontier tier                             |
 
-- Definisci criteri espliciti di complessità (es. numero di file toccati, rischio,
-  ambiguità dei requisiti, impatto su sicurezza/dati) e la soglia per ciascun tier. I
-  task sensibili per la sicurezza seguono la regola 3.
-- **Delega di esecuzione**: l'utente può decidere, per un harness, che i task di un tier
-  si eseguano con un tier inferiore (es. Claude Code: sviluppo dei task frontier con il
-  modello standard, Opus solo per progettazione e revisione). La delega sta nella tabella
-  dei modelli, lo strumento di coordinamento la applica nella scelta del modello di
-  esecuzione; pianificazione, architettura, revisione e merge restano frontier.
-- Usa nomi di tier (frontier / standard / veloce) nelle regole e una tabella separata
-  tier → modello per ogni harness, così aggiornare i modelli non richiede di riscrivere
-  le regole.
-- Se un task fallisce la revisione, il primo rifacimento usa lo stesso tier di
-  esecuzione e le note della revisione; se fallisce anche la seconda revisione, si
-  rifà con il tier superiore. Il numero di bocciature di ogni task sta nell'handoff.
-- **Inizializzazione della tabella da parte di ogni harness**: al primo controllo di
-  avvio, se la propria riga della tabella tier → modello manca o è vuota, l'harness la
-  compila da solo.
-  - Solo la propria riga, così harness diversi non vanno in conflitto.
-  - Modelli presi dal selettore o dal comando di elenco dei modelli dell'harness, o
-    dalla sua documentazione ufficiale; mai dalla sola memoria del modello. Fonte e data
-    di verifica registrate nella tabella.
-  - Compilare una riga vuota non richiede approvazione; cambiare valori già compilati è
-    una revisione (regole 14 e 15). Una riga verificata da più di 30 giorni va
-    riverificata.
-  - Il controllo di avvio segnala da solo la riga assente, vuota o scaduta.
-  - I modelli disponibili dipendono dalla versione dell'harness e dal piano
-    dell'account: la tabella li registra, e se il selettore dei modelli non è
-    leggibile l'harness ricava le righe da versione e piano con la documentazione
-    ufficiale. Un cambio di versione o di piano richiede la riverifica.
-- **Modelli a consumo e fallback**: alcuni harness offrono, nello stesso tier, modelli
-  inclusi nel piano e modelli a consumo. Per ogni harness e tier la tabella elenca i
-  modelli in ordine di fallback: prima gli inclusi, poi quelli a consumo.
-  - Quando un modello esaurisce la quota, l'harness passa all'equivalente successivo
-    dello stesso tier; il segno di quota esaurita, con l'orario di ripristino, è
-    condiviso da tutte le sessioni dello stesso harness sulla macchina.
-  - I modelli a consumo si usano solo entro i limiti di spesa dell'utente, e il loro
-    uso è annotato nell'handoff.
-  - Se tutto il tier è esaurito si attende il ripristino invece di ripiegare: scendere di
-    un tier in esecuzione è possibile solo con delega esplicita dell'utente, con
-    revisione successiva in tier frontier; pianificazione, revisione, merge e task di
-    sicurezza non scendono mai.
-  - Ogni fallback è annotato nell'handoff.
+- Define explicit complexity criteria (e.g. number of files touched, risk,
+  ambiguity of requirements, impact on security/data) and the threshold for each tier.
+  Security-sensitive tasks follow rule 3.
+- **Execution delegation**: the user can decide, for a harness, that the tasks of one tier
+  are executed with a lower tier (e.g. Claude Code: development of frontier tasks with the
+  standard model, Opus only for design and review). The delegation lives in the model table,
+  the coordination tool applies it when choosing the execution model;
+  planning, architecture, review and merge stay frontier.
+- Use tier names (frontier / standard / veloce, the fast tier) in the rules and a separate
+  tier → model table for each harness, so that updating models does not require rewriting
+  the rules.
+- If a task fails review, the first rework uses the same execution tier
+  and the review notes; if the second review also fails, it is
+  redone with the higher tier. The number of rejections of each task goes in the handoff.
+- **Table initialization by each harness**: at the first startup check,
+  if its own row of the tier → model table is missing or empty, the harness
+  fills it in by itself.
+  - Only its own row, so that different harnesses do not conflict.
+  - Models taken from the selector or from the harness's model-listing command, or
+    from its official documentation; never from the model's memory alone. Source and
+    verification date recorded in the table.
+  - Filling in an empty row does not require approval; changing already-filled values is
+    a revision (rules 14 and 15). A row verified more than 30 days ago must be
+    re-verified.
+  - The startup check reports on its own a missing, empty or expired row.
+  - The available models depend on the harness version and on the account
+    plan: the table records them, and if the model selector is not
+    readable the harness derives the rows from version and plan using the official
+    documentation. A change of version or plan requires re-verification.
+- **Pay-per-use models and fallback**: some harnesses offer, in the same tier, models
+  included in the plan and pay-per-use models. For each harness and tier the table lists the
+  models in fallback order: first the included ones, then the pay-per-use ones.
+  - When a model exhausts its quota, the harness moves to the next equivalent
+    of the same tier; the exhausted-quota mark, with the recovery time, is
+    shared by all sessions of the same harness on the machine.
+  - Pay-per-use models are used only within the user's spending limits, and their
+    use is recorded in the handoff.
+  - If the whole tier is exhausted, wait for recovery instead of falling back: dropping
+    a tier in execution is possible only with the user's explicit delegation, with
+    subsequent review in the frontier tier; planning, review, merge and security tasks
+    never drop.
+  - Every fallback is recorded in the handoff.
 
-### 5. Validazione con strumenti
+### 5. Validation with tools
 
-- Nessun task è concluso senza verifica con strumenti: test, linter, type checker, build,
-  ed esecuzione dell'applicazione quando il cambiamento è visibile.
-- Se uno strumento manca, installalo **nello scope del progetto** (dipendenze di
-  sviluppo, virtualenv, ecc.) e documentalo nel README o nel file di regole di progetto.
-- Aggiorna gli strumenti solo quando serve (versione incompatibile o vulnerabile); niente
-  aggiornamenti di major version senza conferma.
-- Riporta l'esito reale: se un controllo fallisce o viene saltato, dichiaralo.
-- La suite completa è a risparmio: slot a `flock`, una sola volta prima del merge (regola 7).
+- No task is complete without verification with tools: tests, linter, type checker, build,
+  and running the application when the change is visible.
+- If a tool is missing, install it **within the project's scope** (development
+  dependencies, virtualenv, etc.) and document it in the README or in the project rules file.
+- Update tools only when needed (incompatible or vulnerable version); no
+  major-version upgrades without confirmation.
+- Report the real outcome: if a check fails or is skipped, declare it.
+- The full suite is run in economy mode: `flock` slots, only once before the merge (rule 7).
 
-### 6. Testabilità in locale
+### 6. Local testability
 
-Tutto deve essere **sempre testabile in locale, velocemente**. Per ogni architettura
-enterprise o progetto complesso (microservizi, servizi cloud, code di messaggi, sistemi
-esterni) deve esistere una **modalità di test in locale**, prevista dal primo piano e
-non aggiunta dopo.
+Everything must be **always testable locally, quickly**. For every enterprise
+architecture or complex project (microservices, cloud services, message queues, external
+systems) there must be a **local test mode**, planned from the first plan and
+not added afterwards.
 
-- **Un comando per tutto**: da un clone pulito, un solo comando avvia l'ambiente locale
-  e uno esegue i test (es. `make dev`, `make test`, o l'equivalente dello stack).
-  I comandi sono documentati nel README e nel file di regole di progetto.
-- **Nessuna dipendenza da ambienti condivisi**: i test locali non richiedono accesso a
-  sviluppo, collaudo o produzione, né credenziali reali. Ogni dipendenza esterna ha un
-  sostituto locale:
-  - database, cache e code: container (es. Docker Compose, Testcontainers), con lo
-    stesso motore e la stessa versione della produzione;
-  - servizi cloud: emulatori ufficiali o consolidati (es. LocalStack, Azurite, emulatori
-    Google Cloud/Firebase);
-  - servizi di terzi: mock o stub (es. WireMock) e test di contratto (es. Pact);
-  - dati: dataset sintetici generati da script, mai copie di dati di produzione.
-- **Velocità**: piramide dei test con molti test unitari veloci. Obiettivi da fissare
-  per progetto, ad esempio test unitari sotto 1 minuto e suite locale completa sotto
-  10 minuti. Deve essere possibile eseguire solo i test interessati da una modifica.
-- **Isolamento tra worktree e harness paralleli**: due worktree devono poter eseguire
-  ambienti e test locali nello stesso momento senza interferire. Quindi porte
-  configurabili o assegnate dinamicamente, nomi di progetto dei container distinti per
-  worktree, database o schemi separati, cartelle temporanee proprie.
-- **Determinismo**: test ripetibili e senza rete dopo l'installazione delle dipendenze;
-  seed casuali fissati, orologio controllato, nessun ordine di esecuzione implicito.
-- **Fedeltà**: l'ambiente locale è il più vicino possibile alla produzione; ogni
-  differenza (es. un emulatore al posto del servizio reale) è documentata con i limiti
-  che comporta.
-- **Sicurezza** (regola 3): credenziali locali fittizie, e il profilo locale non può
-  essere attivato in una build di produzione.
-- **Pianificazione**: un task che introduce una nuova dipendenza esterna include anche il
-  suo sostituto locale. Un componente senza modalità di test in locale è un difetto
-  bloccante e va risolto prima di procedere.
-- **Coerenza con la CI**: la pipeline usa gli stessi comandi della modalità locale, così
-  un test che passa in locale passa anche in CI.
+- **One command for everything**: from a clean clone, a single command starts the local environment
+  and one runs the tests (e.g. `make dev`, `make test`, or the stack's equivalent).
+  The commands are documented in the README and in the project rules file.
+- **No dependency on shared environments**: local tests do not require access to
+  development, staging or production, nor real credentials. Every external dependency has a
+  local substitute:
+  - databases, caches and queues: containers (e.g. Docker Compose, Testcontainers), with the
+    same engine and version as production;
+  - cloud services: official or established emulators (e.g. LocalStack, Azurite, Google
+    Cloud/Firebase emulators);
+  - third-party services: mocks or stubs (e.g. WireMock) and contract tests (e.g. Pact);
+  - data: synthetic datasets generated by scripts, never copies of production data.
+- **Speed**: test pyramid with many fast unit tests. Goals to be set
+  per project, for example unit tests under 1 minute and the complete local suite under
+  10 minutes. It must be possible to run only the tests affected by a change.
+- **Isolation between parallel worktrees and harnesses**: two worktrees must be able to run
+  local environments and tests at the same time without interfering. Hence configurable
+  or dynamically assigned ports, distinct container project names per
+  worktree, separate databases or schemas, own temporary folders.
+- **Determinism**: repeatable tests with no network after dependencies are installed;
+  fixed random seeds, controlled clock, no implicit execution order.
+- **Fidelity**: the local environment is as close to production as possible; every
+  difference (e.g. an emulator in place of the real service) is documented with the limits
+  it entails.
+- **Security** (rule 3): fake local credentials, and the local profile cannot be
+  enabled in a production build.
+- **Planning**: a task that introduces a new external dependency also includes its
+  local substitute. A component without a local test mode is a blocking
+  defect and must be resolved before proceeding.
+- **Consistency with CI**: the pipeline uses the same commands as the local mode, so
+  a test that passes locally also passes in CI.
 
-### 7. Sub-agent e worktree
+### 7. Sub-agents and worktrees
 
-- Scomponi i lavori complessi in task indipendenti e affidali a sub-agent, ognuno nel
-  proprio **git worktree** e branch dedicato (es. `agent/<harness>/<task-id>`).
-- **Ogni sub-agent usa il modello più adatto: minimo consumo, qualità garantita.**
-  - Chi pianifica (modello frontier) assegna a ogni task il tier più basso adeguato;
-    il tier è una colonna del piano.
-  - Default per tipo di lavoro: ricerche, esplorazione e task meccanici → veloce;
-    implementazione → standard; piano, architettura, revisione, merge e sicurezza →
+- Break complex work into independent tasks and assign them to sub-agents, each in its
+  own **git worktree** and dedicated branch (e.g. `agent/<harness>/<task-id>`).
+- **Each sub-agent uses the most suitable model: minimum consumption, guaranteed quality.**
+  - Whoever plans (frontier model) assigns each task the lowest adequate tier;
+    the tier is a column of the plan.
+  - Default by type of work: searches, exploration and mechanical tasks → fast (`veloce`);
+    implementation → standard; plan, architecture, review, merge and security →
     frontier.
-  - Ogni sub-agent si lancia indicando esplicitamente il modello del proprio tier,
-    preso dalla tabella dei modelli; mai ereditare quello della sessione principale.
-  - La qualità è garantita dalla revisione frontier e dai rifacimenti: il primo con lo
-    stesso tier e le note della revisione, dal secondo con il tier superiore.
-  - Se l'harness non può scegliere il modello per sub-agent, lo dichiara nella tabella
-    dei modelli e i task sotto il tier della sessione si eseguono in sequenza con il
-    modello della sessione.
-  - Tier e modello usati per ogni task sono registrati nell'handoff, così il rispetto
-    della regola è verificabile.
-- Strategia per ridurre i conflitti:
-  - in pianificazione assegna a ogni task un insieme di file/moduli di competenza ed
-    evita che due task paralleli tocchino gli stessi file;
-  - task piccoli e di breve durata;
-  - rebase frequente sul branch principale prima del merge;
-  - merge in ordine di dipendenza, un task alla volta, con validazione dopo ogni merge.
-- I conflitti di merge li risolve l'agente che fa il merge, con un modello frontier, e
-  ripete la validazione. Se la risoluzione cambia la logica di un altro task, segnalalo
-  nel file di handoff.
-- Rimuovi i worktree e i branch dei task conclusi e integrati.
-- Il checkout principale serve solo a merge, piano e handoff: nessun task si lavora lì,
-  nemmeno quello eseguito dalla sessione principale senza sub-agent.
-  - Economia di risorse (17/12/2026): suite completa con container al massimo in N=3 istanze
-    simultanee (slot a `flock`, `scripts/with-slot.sh` per progetto); nei giri di correzione test
-    mirati, suite completa una sola volta prima del merge; un sub-agent non tocca container o
-    processi altrui (`COMPOSE_PROJECT_NAME` per task) e usa un `--basetemp` nuovo a ogni giro;
-    lavoro meccanico a modello veloce; un solo controllo continuo per sessione (intervalli di almeno
-    60 s locali e 5 minuti remoti, fermo per gli engine spenti); a fine task rimuove container,
-    basetemp e processi avviati.
+  - Each sub-agent is launched explicitly specifying the model of its own tier,
+    taken from the model table; never inherit the main session's.
+  - Quality is guaranteed by frontier review and by rework: the first with the
+    same tier and the review notes, from the second with the higher tier.
+  - If the harness cannot choose the model per sub-agent, it declares so in the model
+    table and tasks below the session's tier are executed sequentially with the
+    session's model.
+  - The tier and model used for each task are recorded in the handoff, so that compliance
+    with the rule is verifiable.
+- Strategy to reduce conflicts:
+  - in planning assign each task a set of files/modules in scope and
+    prevent two parallel tasks from touching the same files;
+  - small, short-lived tasks;
+  - frequent rebase on the main branch before the merge;
+  - merge in dependency order, one task at a time, with validation after each merge.
+- Merge conflicts are resolved by the agent doing the merge, with a frontier model, who
+  repeats the validation. If the resolution changes another task's logic, flag it
+  in the handoff file.
+- Remove the worktrees and branches of completed and integrated tasks.
+- The main checkout is only for merge, plan and handoff: no task is worked there,
+  not even one executed by the main session without sub-agents.
+  - Resource economy (2026-12-17): full suite with containers in at most N=3 simultaneous
+    instances (`flock` slots, `scripts/with-slot.sh` per project); targeted tests in
+    correction rounds, full suite only once before the merge; a sub-agent does not touch others' containers or
+    processes (`COMPOSE_PROJECT_NAME` per task) and uses a fresh `--basetemp` each round;
+    mechanical work on a fast model; a single continuous watch per session (intervals of at least
+    60 s local and 5 minutes remote, stopped for engines that are off); at the end of a task it removes containers,
+    basetemps and processes it started.
 
-### 8. Coordinamento tra più harness in parallelo
+### 8. Coordination between multiple harnesses in parallel
 
-Assumi sempre che altri harness stiano lavorando sullo stesso progetto, sulla stessa
-macchina, nello stesso momento.
+Always assume that other harnesses are working on the same project, on the same
+machine, at the same time.
 
-- **Registrazione**: all'avvio, l'harness si registra (nome, id sessione, modello, PID,
-  branch/worktree, orario di inizio) e aggiorna un *heartbeat* periodico.
-- **Verifica presenza**: prima di prendere un task e prima di ogni merge, controlla quali
-  altri harness sono attivi e su quali task.
-- **Presa in carico dei task**: ogni harness prende **il primo task del piano non ancora
-  assegnato e con dipendenze soddisfatte**. La presa in carico deve essere atomica (es.
-  sezione critica con `flock`), così due harness non prendono lo stesso task. Non usare
-  `mkdir` come lock: nei sandbox degli harness due `mkdir` concorrenti possono riuscire
-  entrambi.
-- **Lock scaduti**: un lock è scaduto se l'heartbeat è più vecchio di una soglia definita
-  (es. 30 minuti) o se il PID registrato non esiste più. I task con lock scaduto tornano
-  disponibili; annota la ripresa nell'handoff.
-- Registro e lock, che cambiano spesso e non vanno versionati, stanno in una cartella
-  condivisa da tutti i worktree: `$(git rev-parse --git-common-dir)/agents/`.
-  Piano e handoff, che servono anche in futuro, sono versionati.
-- **Merge sul branch principale**: serializzato con un lock dedicato, così due harness
-  non fanno merge nello stesso momento.
-- **Harness non registrati**: un harness può ignorare le regole (non si registra, lavora
-  nel checkout principale, segna i task a mano nel piano). Le regole da sole non bastano:
-  - il lock di merge si rifiuta se il checkout principale ha modifiche non committate
-    fuori da piano e handoff;
-  - `status` e `doctor` segnalano quelle modifiche e i task `in-progress` mai presi
-    tramite il coordinamento;
-  - un hook pre-commit, installato con l'inizializzazione, rifiuta i commit sul branch
-    principale fuori dal lock di merge (salvo piano e handoff, i merge e una deroga
-    esplicita dell'utente);
-  - chi trova lavoro di un harness non registrato non lo tocca e chiede all'utente.
-- **Avvio impossibile**: un harness che non può eseguire i comandi di avvio non modifica
-  il progetto e lo segnala all'utente.
-- **Ripartenza al ripristino delle quote** (richiesta dell'utente, 2026-12-11): appena un
-  engine recupera quota il lavoro riparte subito, e chi fa cosa si ridecide in base alle
-  quote disponibili e al risultato atteso. Si preferisce attendere se il risultato non è
-  adeguato.
-  - Il meccanismo di verifica delle quote conserva lo stato di ogni engine, rileva il
-    passaggio da esaurito a disponibile e si attiva al primo istante di ripristino noto.
-  - Al ripristino nessuna attesa di frequenza ritarda l'avvio; una sessione che risulta
-    viva ma è ferma dall'esaurimento della quota non conta come attiva.
-  - La strategia assegna ogni lavoro pronto all'engine adeguato al tier del task, migliore
-    in graduatoria e con quota sufficiente; registra assegnazioni, motivi e attese
-    nell'handoff e in una notifica.
-  - Il demone del relay è sempre attivo: autoavvio al login, riavvio staccato da parte di
-    chi lo trova spento.
-- **Controllo continuo della sessione di coordinamento** (richiesta dell'utente, 2026-12-17):
-  la sessione che coordina non resta mai ferma in attesa passiva e si accorge sempre dei
-  ripristini di quota.
-  - Prima di chiudere un turno con lavoro in corso ha un controllo attivo (monitor/loop
-    dell'harness o, in mancanza, il demone del relay) che la risveglia a ogni cambio di quota,
-    fine di sessione o sub-agent e lavoro pronto non assegnato; il controllo scaduto si riarma.
-  - Al risveglio verifica stato e strategia e lancia subito il lavoro pronto sull'engine
-    adeguato, con al più 3-4 sub-agent paralleli; il lavoro frontier non attende un engine
-    senza quota.
-  - Il riavvio della sessione ferma lo fa il relay (v2.19.0): ferma da oltre 20 minuti con
-    lavoro pronto, quota e riserva rispettata, avvia un'istanza headless senza terminare la
-    sessione dell'utente, senza duplicati e con una sola notifica.
+- **Registration**: at startup, the harness registers (name, session id, model, PID,
+  branch/worktree, start time) and updates a periodic *heartbeat*.
+- **Presence check**: before taking a task and before every merge, check which
+  other harnesses are active and on which tasks.
+- **Taking tasks**: each harness takes **the first plan task not yet assigned
+  and with satisfied dependencies**. Taking must be atomic (e.g. a critical
+  section with `flock`), so two harnesses do not take the same task. Do not use
+  `mkdir` as a lock: in harness sandboxes two concurrent `mkdir` calls can both succeed.
+- **Expired locks**: a lock is expired if the heartbeat is older than a defined threshold
+  (e.g. 30 minutes) or if the registered PID no longer exists. Tasks with an expired lock become
+  available again; record the takeover in the handoff.
+- The registry and locks, which change often and must not be versioned, live in a folder
+  shared by all worktrees: `$(git rev-parse --git-common-dir)/agents/`.
+  Plan and handoff, which are also needed in the future, are versioned.
+- **Merge to the main branch**: serialized with a dedicated lock, so two harnesses
+  do not merge at the same time.
+- **Unregistered harnesses**: a harness may ignore the rules (does not register, works
+  in the main checkout, marks tasks by hand in the plan). The rules alone are not enough:
+  - the merge lock refuses if the main checkout has uncommitted changes
+    outside plan and handoff;
+  - `status` and `doctor` report those changes and `in-progress` tasks never taken
+    through coordination;
+  - a pre-commit hook, installed with initialization, refuses commits on the main
+    branch outside the merge lock (except plan and handoff, merges and an explicit
+    user exemption);
+  - whoever finds work from an unregistered harness does not touch it and asks the user.
+- **Startup impossible**: a harness that cannot run the startup commands does not modify
+  the project and reports it to the user.
+- **Restart on quota recovery** (user request, 2026-12-11): as soon as an
+  engine recovers quota the work restarts immediately, and who does what is re-decided based on the
+  available quotas and the expected result. Waiting is preferred if the result is not
+  adequate.
+  - The quota-checking mechanism keeps the state of each engine, detects the
+    transition from exhausted to available and activates at the first known recovery instant.
+  - On recovery no polling interval delays the start; a session that appears
+    alive but has been stalled since quota exhaustion does not count as active.
+  - The strategy assigns each ready job to the engine suited to the task's tier, best
+    in the ranking and with sufficient quota; it records assignments, reasons and waits
+    in the handoff and in a notification.
+  - The relay daemon is always active: autostart at login, detached restart by
+    whoever finds it off.
+- **Continuous watch of the coordination session** (user request, 2026-12-17):
+  the coordinating session never sits idle in passive waiting and always notices
+  quota recoveries.
+  - Before ending a turn with work in progress it has an active watch (harness monitor/loop
+    or, failing that, the relay daemon) that wakes it at every quota change,
+    end of session or sub-agent and unassigned ready job; an expired watch is re-armed.
+  - On waking it checks state and strategy and immediately launches the ready work on the suitable
+    engine, with at most 3-4 parallel sub-agents; frontier work does not wait for an engine
+    without quota.
+  - Restarting the stalled session is done by the relay (v2.19.0): stalled for over 20 minutes with
+    ready work, quota and reserve respected, it starts a headless instance without terminating the
+    user's session, without duplicates and with a single notification.
 
-### 9. File di piano e di handoff
+### 9. Plan and handoff files
 
-- **Piano** (`.agents/PLAN.md`): elenco ordinato dei task con id, descrizione, file di
-  competenza, dipendenze, stato (`todo` / `in-progress` / `review` / `done`), harness
-  assegnato.
-- **Handoff** (`.agents/HANDOFF.md`): consente a un altro harness o a una nuova sessione
-  di riprendere il lavoro senza perdere contesto. Contiene: stato attuale, decisioni prese
-  e perché, problemi aperti, prossimi passi, comandi per verificare.
-- Aggiorna l'handoff alla fine di ogni task, prima di ogni passaggio di contesto
-  (compattazione, cambio sessione, cambio harness) e prima di fermarti.
-- Per evitare conflitti sull'handoff, ogni harness scrive nella propria sezione o in
-  modalità append; la sintesi comune la aggiorna solo chi esegue il merge.
-- Non mettere file di lavoro in `.agents/rules/`: Antigravity lo legge come regole.
+- **Plan** (`.agents/PLAN.md`): ordered list of tasks with id, description, files in
+  scope, dependencies, status (`todo` / `in-progress` / `review` / `done`), assigned
+  harness.
+- **Handoff** (`.agents/HANDOFF.md`): lets another harness or a new session
+  resume the work without losing context. It contains: current state, decisions made
+  and why, open problems, next steps, commands to verify.
+- Update the handoff at the end of every task, before every context change
+  (compaction, session change, harness change) and before stopping.
+- To avoid conflicts on the handoff, each harness writes in its own section or in
+  append mode; the common summary is updated only by whoever performs the merge.
+- Do not put working files in `.agents/rules/`: Antigravity reads it as rules.
 
-### 10. Skill
+### 10. Skills
 
-- All'inizio di un progetto, quando cambia lo stack e a ogni avvio di sessione, cerca
-  nei registri le skill più adatte al progetto e gli **aggiornamenti** di quelle installate.
-- Registri da consultare, in ordine di preferenza:
-  1. marketplace ufficiali di plugin/skill di ciascun harness;
-  2. repository ufficiali dei fornitori (es. `anthropics/skills`);
-  3. [skills.sh](https://skills.sh) tramite la CLI `npx skills` (`vercel-labs/skills`),
-     che installa le skill su molti harness e mostra numero di installazioni e audit;
-  4. aggregatori che indicizzano tutti i `SKILL.md` pubblici su GitHub (es. SkillsMP):
-     solo come ricerca, mai per installare senza revisione.
-- Prima di installare una skill leggine **tutto** il contenuto, script inclusi: nel 2026
-  sono state trovate centinaia di skill malevole in registri pubblici. Preferisci fonti
-  ufficiali o con audit, fissa la versione, registra le skill installate e il motivo.
-- Un aggiornamento di una skill si rilegge come una nuova installazione prima di applicarlo.
+- At the start of a project, when the stack changes and at every session start, search
+  the registries for the skills best suited to the project and for **updates** to the installed ones.
+- Registries to consult, in order of preference:
+  1. official plugin/skill marketplaces of each harness;
+  2. vendors' official repositories (e.g. `anthropics/skills`);
+  3. [skills.sh](https://skills.sh) via the `npx skills` CLI (`vercel-labs/skills`),
+     which installs skills on many harnesses and shows install counts and audits;
+  4. aggregators that index all public `SKILL.md` files on GitHub (e.g. SkillsMP):
+     only for searching, never for installing without review.
+- Before installing a skill read **all** of its content, scripts included: in 2026
+  hundreds of malicious skills were found in public registries. Prefer official or
+  audited sources, pin the version, record the installed skills and the reason.
+- A skill update is re-read like a new installation before applying it.
 
-### 11. Ottimizzazione del consumo di token
+### 11. Token consumption optimization
 
-- Installa e configura strumenti che riducono i token consumati e, a ogni avvio di
-  sessione, cerca aggiornamenti e nuovi strumenti.
-- Candidati da valutare (stato a dicembre 2026, da riverificare):
-  - **RTK – Rust Token Killer** (`rtk-ai/rtk`): filtra l'output dei comandi shell tramite
-    hook, supporta molti harness. Verifica l'installazione con `rtk gain`: esiste un
-    altro pacchetto `rtk` su crates.io che non c'entra.
-  - **squeez**: compressore basato su hook per output shell, letture ripetute e
-    duplicati; supporto più completo su Claude Code che su Codex.
-  - **Token Optimizer**: ottimizzatore di contesto locale, comprime l'output e salva
-    checkpoint prima della compattazione.
-  - **Caveman**: riduce la verbosità delle risposte; in un test indipendente il
-    risparmio è stato ~18% su Claude Code e ~4% su Codex.
-- Le percentuali dichiarate dai progetti (60–90%) non sono verificate; i test
-  indipendenti indicano risparmi del 15–30%. Adotta uno strumento solo dopo averne
-  **misurato** il risparmio sul progetto e verificato che non nasconda informazioni
-  necessarie (errori, output dei test).
-- Non usare proxy o gateway che inviano codice o prompt a servizi di terzi.
-- Tecniche sempre valide: sub-agent per esplorazioni ampie, letture mirate invece di
-  file interi, file di regole e handoff sintetici.
+- Install and configure tools that reduce the tokens consumed and, at every session
+  start, look for updates and new tools.
+- Candidates to evaluate (state as of December 2026, to be re-verified):
+  - **RTK – Rust Token Killer** (`rtk-ai/rtk`): filters shell command output via
+    hooks, supports many harnesses. Verify the installation with `rtk gain`: there is another
+    `rtk` package on crates.io that is unrelated.
+  - **squeez**: hook-based compressor for shell output, repeated reads and
+    duplicates; more complete support on Claude Code than on Codex.
+  - **Token Optimizer**: local context optimizer, compresses output and saves
+    checkpoints before compaction.
+  - **Caveman**: reduces the verbosity of responses; in an independent test the
+    saving was ~18% on Claude Code and ~4% on Codex.
+- The percentages claimed by the projects (60–90%) are not verified; independent
+  tests indicate savings of 15–30%. Adopt a tool only after having
+  **measured** its savings on the project and verified that it does not hide necessary
+  information (errors, test output).
+- Do not use proxies or gateways that send code or prompts to third-party services.
+- Always-valid techniques: sub-agents for broad exploration, targeted reads instead of
+  whole files, concise rules and handoff files.
 
-### 12. Identità dei commit
+### 12. Commit identity
 
-- Ogni commit ha come autore l'utente GitHub (nome ed email configurati in git e
-  coerenti con l'account GitHub), **mai** un'identità dell'harness o del bot.
-- Se l'identità git non è configurata o non coincide con l'account GitHub, fermati e
-  chiedi all'utente: non inventarla.
-- Il trailer `Co-Authored-By` è ammesso solo per indicare lo **strumento** (es. nome
-  dell'harness e modello), con un'email che non corrisponde a nessun account GitHub,
-  né dell'utente né di un bot. Questa regola prevale sui trailer predefiniti dell'harness.
+- Every commit has the GitHub user as author (name and email configured in git and
+  consistent with the GitHub account), **never** a harness or bot identity.
+- If the git identity is not configured or does not match the GitHub account, stop and
+  ask the user: do not invent it.
+- The `Co-Authored-By` trailer is allowed only to indicate the **tool** (e.g. harness
+  name and model), with an email that matches no GitHub account,
+  neither the user's nor a bot's. This rule overrides the harness's default trailers.
 
-### 13. Commit, merge e pubblicazione
+### 13. Commit, merge and publication
 
-- Ogni task autonomo concluso e validato produce uno o più commit atomici, con messaggi
-  chiari (es. Conventional Commits) che citano l'id del task.
-- **Merge sul branch principale**:
-  - se tutti i commit del branch hanno come autore lo stesso utente GitHub che lavora sul
-    progetto, fai merge diretto, anche se i commit vengono da harness diversi;
-  - altrimenti apri una pull request e non fare merge.
-- Se esiste un remote, pubblica il branch principale dopo ogni merge e i branch dei task
-  che finiscono in pull request. Mai `force push` su branch condivisi o sul branch
-  principale.
+- Every completed and validated autonomous task produces one or more atomic commits, with clear
+  messages (e.g. Conventional Commits) that cite the task id.
+- **Merge to the main branch**:
+  - if all commits of the branch have as author the same GitHub user who works on the
+    project, merge directly, even if the commits come from different harnesses;
+  - otherwise open a pull request and do not merge.
+- If a remote exists, publish the main branch after every merge and the task branches
+  that end up in pull requests. Never `force push` on shared branches or on the main
+  branch.
 
-### 14. Miglioramento continuo delle regole
+### 14. Continuous improvement of the rules
 
-- Quando un problema si ripete o una regola si rivela ambigua, proponi una modifica alle
-  regole globali con motivazione.
-- Le modifiche alle regole globali si applicano solo dopo l'approvazione dell'utente e
-  sono registrate in un changelog con versione e data, nel file canonico, così tutti gli
-  harness le ricevono.
+- When a problem recurs or a rule proves ambiguous, propose a change to the
+  global rules with a rationale.
+- Changes to the global rules apply only after the user's approval and
+  are recorded in a changelog with version and date, in the canonical file, so all
+  harnesses receive them.
 
-### 15. Aggiornamento allo stato dell'arte
+### 15. Updating to the state of the art
 
-Queste istruzioni invecchiano: harness, modelli, strumenti e riferimenti di sicurezza
-cambiano ogni mese. Vanno riallineate allo stato dell'arte con regolarità.
+These instructions age: harnesses, models, tools and security references
+change every month. They must be realigned to the state of the art regularly.
 
-- **Quando**: a ogni avvio di sessione controlla la data dell'ultima revisione registrata
-  nel changelog; se sono passati più di 30 giorni, esegui una revisione. Esegui una
-  revisione anche quando un harness, un modello o uno strumento citato cambia versione
-  in modo rilevante.
-- **Cosa rivedere**:
-  - documentazione e changelog ufficiali di ogni harness: posizione e formato dei file
-    di regole, sub-agent, worktree, hook, skill, nuovi harness da supportare;
-  - modelli disponibili e tabella tier → modello (regola 4);
-  - registri di skill e strumenti di ottimizzazione token (regole 10 e 11);
-  - riferimenti di sicurezza (OWASP, avvisi sugli strumenti in uso) (regola 3);
-  - strumenti di test, emulatori e scanner (regole 5 e 6);
-  - regole superate o mai applicate, da eliminare.
-- **Fonti**: preferisci documentazione ufficiale e misure indipendenti alle dichiarazioni
-  dei fornitori o ai blog comparativi; per ogni modifica annota le fonti con la data
-  di consultazione.
-- **Esecuzione**: affida la ricerca a un sub-agent con modello frontier. Il risultato è
-  una proposta con differenze, motivazione e fonti.
-- **Applicazione**: segue la regola 14, quindi approvazione dell'utente, nuova versione
-  (semver: major se cambia un comportamento obbligatorio, minor se si aggiunge una regola,
-  patch per correzioni) e voce nel changelog. Poi l'installazione propaga le regole a
-  tutti gli harness della macchina.
+- **When**: at every session start check the date of the last review recorded
+  in the changelog; if more than 30 days have passed, perform a review. Also perform a
+  review when a harness, model or tool mentioned changes version
+  significantly.
+- **What to review**:
+  - official documentation and changelogs of each harness: location and format of the
+    rules files, sub-agents, worktrees, hooks, skills, new harnesses to support;
+  - available models and the tier → model table (rule 4);
+  - skill registries and token-optimization tools (rules 10 and 11);
+  - security references (OWASP, advisories on the tools in use) (rule 3);
+  - testing tools, emulators and scanners (rules 5 and 6);
+  - superseded or never-applied rules, to be removed.
+- **Sources**: prefer official documentation and independent measurements over vendors'
+  claims or comparison blogs; for each change record the sources with the date
+  consulted.
+- **Execution**: assign the research to a sub-agent with a frontier model. The result is
+  a proposal with differences, rationale and sources.
+- **Application**: follows rule 14, so user approval, new version
+  (semver: major if a mandatory behavior changes, minor if a rule is added,
+  patch for fixes) and a changelog entry. Then the installation propagates the rules to
+  all harnesses on the machine.
 
-## Guardrail
+## Guardrails
 
-- Chiedi conferma prima di: installazioni di sistema o con `sudo`, aggiornamenti di major
-  version, operazioni distruttive (reset, cancellazione di branch non propri, riscrittura
-  della storia).
-- Non toccare worktree, branch o lock di altri harness ancora attivi.
-- Le regole non devono contraddire le istruzioni di sistema dell'harness né le regole
-  specifiche del progetto, che hanno la precedenza.
+- Ask for confirmation before: system installations or ones with `sudo`, major
+  version upgrades, destructive operations (reset, deleting branches that are not your own, history
+  rewriting).
+- Do not touch worktrees, branches or locks of other harnesses that are still active.
+- The rules must not contradict the harness's system instructions or the project's
+  specific rules, which take precedence.
 
-## Criteri di accettazione
+## Acceptance criteria
 
-- Un progetto senza git viene inizializzato correttamente seguendo solo le regole.
-- Ogni piano contiene un modello delle minacce, e ogni contromisura è collegata a un
-  task o a un criterio di accettazione.
-- Una scelta meno sicura compare nel piano solo con l'approvazione dell'utente registrata.
-- Da un clone pulito, senza credenziali reali né accesso a ambienti condivisi, un solo
-  comando esegue l'intera suite di test in locale entro l'obiettivo di tempo fissato.
-- Due worktree eseguono l'ambiente locale e i test nello stesso momento senza conflitti
-  di porte, container o dati.
-- Dopo un commit, `git status --ignored` non mostra segreti, dipendenze o output di
-  build tracciati, e nessun file di regole, piano, handoff o lockfile risulta ignorato.
-- Un file `.env` aggiunto al progetto viene ignorato automaticamente; uno già tracciato
-  viene rimosso dall'indice e l'utente viene avvisato.
-- Due harness avviati insieme sullo stesso piano prendono task diversi e lo registrano.
-- Un harness terminato in modo anomalo viene riconosciuto (PID assente o heartbeat
-  scaduto) e i suoi task tornano disponibili.
-- Un harness interrotto lascia un handoff sufficiente per riprendere il lavoro da
-  un'altra sessione.
-- I commit prodotti hanno come autore l'utente GitHub e, se presente, un trailer
-  `Co-Authored-By` che indica solo lo strumento.
-- Il branch di un task con un autore diverso finisce in pull request, non in merge diretto.
-- Regole e messaggi di commit sono nella lingua di sistema, o in inglese se non
-  determinabile.
-- Ogni task chiuso riporta l'esito degli strumenti di validazione.
+- A project without git is initialized correctly following only the rules.
+- Every plan contains a threat model, and every countermeasure is linked to a
+  task or an acceptance criterion.
+- A less safe choice appears in the plan only with the user's approval recorded.
+- From a clean clone, without real credentials or access to shared environments, a single
+  command runs the entire test suite locally within the set time goal.
+- Two worktrees run the local environment and tests at the same time without conflicts
+  of ports, containers or data.
+- After a commit, `git status --ignored` shows no tracked secrets, dependencies or build
+  output, and no rules, plan, handoff or lockfile file turns out to be ignored.
+- A `.env` file added to the project is ignored automatically; one already tracked
+  is removed from the index and the user is warned.
+- Two harnesses started together on the same plan take different tasks and record it.
+- A harness that terminated abnormally is recognized (PID absent or heartbeat
+  expired) and its tasks become available again.
+- An interrupted harness leaves a handoff sufficient to resume the work from
+  another session.
+- The commits produced have the GitHub user as author and, if present, a
+  `Co-Authored-By` trailer indicating only the tool.
+- The branch of a task with a different author ends up in a pull request, not a direct merge.
+- Rules and commit messages are in the system language, or in English if it cannot
+  be determined.
+- Every closed task reports the outcome of the validation tools.

@@ -1,23 +1,23 @@
 # Handoff
 
-## Sintesi comune
+## Common summary
 
-Aggiornata solo da chi esegue il merge sul branch principale.
+Updated only by whoever performs the merge on the main branch.
 
-- Stato attuale:
-- Decisioni prese (e perché):
-- Problemi aperti:
-- Prossimi passi:
-- Comandi per verificare:
+- Current state:
+- Decisions made (and why):
+- Open problems:
+- Next steps:
+- Verification commands:
 
-## Sezioni per harness
+## Per-harness sections
 
-Ogni harness scrive solo nella propria sezione, in fondo, con data e id di sessione.
+Each harness writes only in its own section, at the bottom, with date and session id.
 
-<!-- Esempio:
+<!-- Example:
 ### claude-code · 2026-12-03 · claude-code-1764795600-ab12
-- Task: T001 (in-progress) su agent/claude-code/T001, tier standard, claude-sonnet-5-5
-- Fatto: …
-- Da fare: …
-- Verifica: make test
+- Task: T001 (in-progress) on agent/claude-code/T001, tier standard, claude-sonnet-5-5
+- Done: …
+- To do: …
+- Verification: make test
 -->

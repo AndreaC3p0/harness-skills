@@ -12,7 +12,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
 
   const open = async (file: string | null, what: string): Promise<void> => {
     if (!file || !fs.existsSync(file)) {
-      void vscode.window.showWarningMessage(`${what}: file non trovato.`);
+      void vscode.window.showWarningMessage(`${what}: file not found.`);
       return;
     }
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
@@ -20,7 +20,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
 
   let view!: StatusView;
   const dispatch = (cmd: string, task?: unknown): void => {
-    // Dalla webview arrivano solo comandi noti; ogni argomento è validato più sotto.
+    // Only known commands arrive from the webview; each argument is validated further below.
     void vscode.commands.executeCommand(`harnessRelay.${cmd}`, task);
   };
   view = new StatusView(ctx.extensionUri, bar, dispatch);
@@ -53,7 +53,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
   watcher.onDidDelete(() => void view.refresh());
   ctx.subscriptions.push(watcher);
 
-  // Cambi dello stato degli agenti: sessioni, lock, stato e log del relay (in <git-common-dir>/agents).
+  // Agent state changes: sessions, locks, relay state and log (in <git-common-dir>/agents).
   let debounce: NodeJS.Timeout | undefined;
   const soon = (): void => {
     if (debounce) clearTimeout(debounce);

@@ -1,13 +1,13 @@
-# Regole di progetto: harness-skills
+# Project rules: harness-skills
 
-Questo repository contiene le regole globali per gli agenti di sviluppo. Valgono le
-regole globali installate; in più:
+This repository contains the global rules for development agents. The installed global
+rules apply; in addition:
 
-- Requisiti: `01-req.md`. Regole canoniche: `rules/AGENTS.md`. Ogni regola nuova o
-  modificata deve restare coerente con entrambi.
-- Le regole sono caricate in ogni sessione di ogni harness: tienile brevi e imperative,
-  i dettagli vanno in file letti solo quando servono.
-- Una modifica alle regole richiede approvazione dell'utente, versione in `VERSION` e
-  voce in `CHANGELOG.md` (regola 14).
-- Prima di ogni commit: `make check` (shellcheck, bats, gitleaks).
-- Dopo un merge che cambia regole o script: `./install.sh` per propagarli alla macchina.
+- Requirements: `01-req.md`. Canonical rules: `rules/AGENTS.md`. Every new or
+  changed rule must stay consistent with both.
+- The rules are loaded in every session of every harness: keep them short and imperative,
+  details go in files read only when needed.
+- A change to the rules requires the user's approval, a version in `VERSION` and an
+  entry in `CHANGELOG.md` (rule 14).
+- Before every commit: `make check` (shellcheck, bats, gitleaks).
+- After a merge that changes rules or scripts: `./install.sh` to propagate them to the machine.

@@ -1,15 +1,15 @@
 import { isValidTaskId } from "./util";
 
-/** Voce della strategia del relay: chi prenderà il lavoro, o perché attende. */
+/** Relay strategy entry: who will take the work, or why it is waiting. */
 export interface StrategyEntry {
   id: string;
   stato: string;
   tier: string;
   effort: string;
-  engine: string; // "" se in attesa
+  engine: string; // "" if waiting
   wait: boolean;
   reason: string;
-  model: string; // "" se non noto
+  model: string; // "" if unknown
 }
 
 export interface RelayStatus {
@@ -28,7 +28,7 @@ export interface RelayStatus {
     reset5h: number | null;
     resetWeekly: number | null;
   } | null;
-  strategy?: StrategyEntry[] | null; // assente con un relay vecchio
+  strategy?: StrategyEntry[] | null; // absent with an old relay
 }
 
 export type RelayParse =
@@ -43,7 +43,7 @@ function s(v: unknown): string {
   return typeof v === "string" ? v : "";
 }
 
-/** Strategia dal JSON di status, in modo difensivo: voci malformate scartate, campi di tipo sbagliato ignorati. */
+/** Strategy from the status JSON, defensively: malformed entries discarded, wrong-typed fields ignored. */
 export function parseStrategy(v: unknown): StrategyEntry[] | null {
   if (!Array.isArray(v)) return null;
   const out: StrategyEntry[] = [];
@@ -59,20 +59,20 @@ export function parseStrategy(v: unknown): StrategyEntry[] | null {
   return out;
 }
 
-/** Interpreta l'esito di `agents-relay status --json`. */
+/** Interprets the outcome of `agents-relay status --json`. */
 export function parseRelayOutput(stdout: string, stderr: string, failed: boolean): RelayParse {
   if (failed) {
     if (/relay non attivo/i.test(stderr)) return { kind: "inactive" };
-    return { kind: "error", message: (stderr.trim().split("\n")[0] || "comando fallito").slice(0, 120) };
+    return { kind: "error", message: (stderr.trim().split("\n")[0] || "command failed").slice(0, 120) };
   }
   let j: unknown;
   try {
     j = JSON.parse(stdout);
   } catch {
-    return { kind: "error", message: "JSON non valido" };
+    return { kind: "error", message: "invalid JSON" };
   }
   if (typeof j !== "object" || j === null || Array.isArray(j)) {
-    return { kind: "error", message: "JSON non valido" };
+    return { kind: "error", message: "invalid JSON" };
   }
   const o = j as Record<string, unknown>;
   let ag: RelayStatus["antigravity"] = null;
@@ -121,7 +121,7 @@ export function parseClaudeUsage(text: string): ClaudeUsage | null {
   }
 }
 
-/** Quota residua di Copilot (0..1) da `{"ts":..,"remaining":..}`. */
+/** Remaining Copilot quota (0..1) from `{"ts":..,"remaining":..}`. */
 export function parseCopilotUsage(text: string): { ts: number | null; remaining: number } | null {
   try {
     const o = JSON.parse(text) as Record<string, unknown>;
@@ -132,21 +132,21 @@ export function parseCopilotUsage(text: string): { ts: number | null; remaining:
   }
 }
 
-/** Processo lanciato dal relay (da `relay/state.json`): Antigravity o Copilot. */
+/** Process launched by the relay (from `relay/state.json`): Antigravity or Copilot. */
 export interface RelayProc {
   harness: "antigravity" | "copilot";
   pid: number;
   alive: boolean;
-  since: number | null; // ultimo avvio noto
-  model: string; // "" se non noto
-  task: string; // "" se non noto
+  since: number | null; // last known start
+  model: string; // "" if unknown
+  task: string; // "" if unknown
 }
 
 function pidOf(v: unknown): number | null {
   return typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null;
 }
 
-/** Processi registrati in `state.json` del relay; `alive` dice se il pid esiste ancora. */
+/** Processes recorded in the relay's `state.json`; `alive` says whether the pid still exists. */
 export function parseRelayProcs(text: string, pidAlive: (pid: number) => boolean): RelayProc[] {
   let o: unknown;
   try {
@@ -172,7 +172,7 @@ export function parseRelayProcs(text: string, pidAlive: (pid: number) => boolean
   return out;
 }
 
-/** Task interrotti dall'utente (`agents-relay stop`): chiave `stopped` di state.json, task -> epoch. */
+/** Tasks stopped by the user (`agents-relay stop`): `stopped` key of state.json, task -> epoch. */
 export function parseStopped(text: string): Record<string, number> {
   try {
     const o = JSON.parse(text) as Record<string, unknown>;

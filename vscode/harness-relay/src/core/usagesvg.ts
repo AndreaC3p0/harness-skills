@@ -1,14 +1,14 @@
-// Visualizzazione dei consumi: SVG a barre impilate per giorno, barre orizzontali d'impatto e tabella
-// equivalente. Nessuna libreria; ogni testo preso dai file passa da escapeHtml.
+// Usage visualization: stacked-bar SVG per day, horizontal impact bars and an equivalent
+// table. No library; every text taken from files goes through escapeHtml.
 import type { UsageData } from "./usagecollect";
 import { fmtTokens, ModelUsage, rangeTotal, shares, Tok, total, UsageReport } from "./usage";
 import { escapeHtml as e, truncate } from "./util";
 
-// Palette di Okabe e Ito: distinguibile anche con daltonismo; i testi e gli assi usano i colori del tema.
+// Okabe-Ito palette: distinguishable even with color blindness; texts and axes use the theme colors.
 const PALETTE = ["#0072B2", "#E69F00", "#009E73", "#CC79A7", "#56B4E9", "#D55E00", "#F0E442", "#999999"];
 const MAX_SERIES = PALETTE.length;
 
-/** Serie del grafico: i primi modelli per consumo, il resto raggruppato in «altri». */
+/** Chart series: the top models by usage, the rest grouped as «others». */
 function series(report: UsageReport): { name: string; days: Record<string, number>; total: number }[] {
   const ranked = report.models
     .map((m) => ({ m, t: rangeTotal(report, m) })).filter((x) => x.t > 0).sort((a, b) => b.t - a.t);
@@ -25,7 +25,7 @@ function series(report: UsageReport): { name: string; days: Record<string, numbe
 
 const shortDay = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 
-/** Grafico a barre impilate: un giorno per barra, una serie per modello. */
+/** Stacked bar chart: one day per bar, one series per model. */
 export function stackSvg(report: UsageReport): string {
   const ser = series(report);
   const W = 640, H = 240, L = 50, R = 8, T = 10, B = 26;
@@ -34,8 +34,8 @@ export function stackSvg(report: UsageReport): string {
   const max = Math.max(1, ...sums);
   const step = pw / report.days.length;
   const bw = step * 0.7;
-  const summary = `Token per giorno negli ultimi ${report.days.length} giorni, per modello: ` +
-    (ser.map((s) => `${s.name} ${fmtTokens(s.total)}`).join("; ") || "nessun consumo");
+  const summary = `Tokens per day over the last ${report.days.length} days, per model: ` +
+    (ser.map((s) => `${s.name} ${fmtTokens(s.total)}`).join("; ") || "no usage");
   let out = `<svg class="usagechart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${e(summary)}"><title>${e(summary)}</title>`;
   for (let i = 0; i <= 4; i++) {
     const y = T + ph - (ph * i) / 4;
@@ -59,7 +59,7 @@ export function stackSvg(report: UsageReport): string {
   return out + "</svg>" + `<ul class="legend">${ser.map((s, i) => `<li><span class="sw s${i}"></span>${e(truncate(s.name, 48))}</li>`).join("")}</ul>`;
 }
 
-/** Dettaglio di oggi: barre orarie impilate per modello (24 ore locali). I log di Copilot non hanno l'ora. */
+/** Today's detail: stacked hourly bars per model (24 local hours). Copilot logs have no hour. */
 export function dayHoursSvg(report: UsageReport): string {
   const act = report.models.filter((m) => total(m.today) > 0).sort((a, b) => total(b.today) - total(a.today));
   const ser = act.slice(0, MAX_SERIES - (act.length > MAX_SERIES ? 1 : 0)).map((m) => ({ name: m.model, hours: m.todayHours }));
@@ -72,7 +72,7 @@ export function dayHoursSvg(report: UsageReport): string {
   const sums = Array.from({ length: 24 }, (_, h) => ser.reduce((a, s) => a + s.hours[h], 0));
   const max = Math.max(1, ...sums);
   const step = pw / 24, bw = step * 0.7;
-  const summary = `Token di oggi per ora locale, per modello: ` + (ser.map((s) => `${s.name} ${fmtTokens(s.hours.reduce((a, v) => a + v, 0))}`).join("; ") || "nessun consumo");
+  const summary = `Today's tokens per local hour, per model: ` + (ser.map((s) => `${s.name} ${fmtTokens(s.hours.reduce((a, v) => a + v, 0))}`).join("; ") || "no usage");
   let out = `<svg class="usagechart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${e(summary)}"><title>${e(summary)}</title>`;
   for (let i = 0; i <= 4; i++) {
     const y = T + ph - (ph * i) / 4;
@@ -94,25 +94,25 @@ export function dayHoursSvg(report: UsageReport): string {
   return out + "</svg>" + `<ul class="legend">${ser.map((s, i) => `<li><span class="sw s${i}"></span>${e(truncate(s.name, 48))}</li>`).join("")}</ul>`;
 }
 
-/** Tabella di oggi per modello: messaggi, token per tipo, totale e quota sul giorno. */
+/** Today's table per model: messages, tokens by type, total and share of the day. */
 export function dayDetailTable(report: UsageReport): string {
   const pct = new Map(shares(report, "today").map((x) => [x.model, x.pct]));
-  const head = "<th>messaggi</th><th>input</th><th>output</th><th>cache letta</th><th>cache creata</th><th>totale</th><th>quota di oggi</th>";
+  const head = "<th>messages</th><th>input</th><th>output</th><th>cache read</th><th>cache created</th><th>total</th><th>today's share</th>";
   const rows = report.models.filter((m) => total(m.today) > 0).map((m) =>
     `<tr><th scope="row">${e(m.model)}</th><td class="n">${m.todayN}</td>${cells(m.today)}<td class="n">${(pct.get(m.model) ?? 0).toFixed(1)}%</td></tr>`).join("");
-  return `<table class="usage"><caption>Consumo di oggi per modello (ora locale)</caption><thead><tr><th>modello</th>${head}</tr></thead>` +
-    `<tbody>${rows || `<tr><td colspan="9" class="dim">nessun consumo oggi</td></tr>`}</tbody>` +
+  return `<table class="usage"><caption>Today's usage per model (local time)</caption><thead><tr><th>model</th>${head}</tr></thead>` +
+    `<tbody>${rows || `<tr><td colspan="9" class="dim">no usage today</td></tr>`}</tbody>` +
     `<tfoot><tr class="sum"><th scope="row">somma</th><td class="n">${report.models.reduce((a, m) => a + m.todayN, 0)}</td>${cells(report.grandToday)}<td class="n">100%</td></tr></tfoot></table>`;
 }
 
-/** Barre orizzontali d'impatto: quota di ciascun modello sul totale, con etichetta «modello NN%». */
+/** Horizontal impact bars: share of each model in the total, with label «model NN%». */
 export function impactSvg(report: UsageReport, which: "range" | "today", compact = false): string {
   const rows = shares(report, which).slice(0, compact ? 5 : 12);
-  const label = which === "today" ? "oggi" : `ultimi ${report.days.length} giorni`;
-  if (!rows.length) return `<p class="dim">nessun consumo ${e(label)}</p>`;
+  const label = which === "today" ? "today" : `last ${report.days.length} days`;
+  if (!rows.length) return `<p class="dim">no usage ${e(label)}</p>`;
   const W = 640, rh = compact ? 20 : 26, lw = compact ? 0 : 0;
   const H = rows.length * rh + 4;
-  const summary = `Impatto dei modelli (${label}): ` + rows.map((r) => `${r.model} ${r.pct}%`).join("; ");
+  const summary = `Model impact (${label}): ` + rows.map((r) => `${r.model} ${r.pct}%`).join("; ");
   const order = new Map(series(report).map((s, i) => [s.name, i]));
   let out = `<svg class="impact${compact ? " compact" : ""}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${e(summary)}"><title>${e(summary)}</title>`;
   rows.forEach((r, i) => {
@@ -132,41 +132,41 @@ function cells(t: Tok): string {
   return [t.input, t.output, t.cacheRead, t.cacheCreate, total(t)].map((v) => `<td class="n" title="${v}">${e(fmtTokens(v))}</td>`).join("");
 }
 
-/** Tabella per modello: totali e oggi. Equivalente testuale dei grafici. */
+/** Table per model: totals and today. Textual equivalent of the charts. */
 export function usageTable(report: UsageReport): string {
   const head = "<th>input</th><th>output</th><th>cache letta</th><th>cache creata</th><th>totale</th>";
   const rows = report.models.map((m) => `<tr><th scope="row">${e(m.model)}</th>${cells(m.total)}${cells(m.today)}</tr>`).join("");
-  return `<table class="usage"><caption>Token per modello (tutto il periodo letto, e oggi)</caption><thead><tr><th rowspan="2">modello</th>` +
-    `<th colspan="5">totale</th><th colspan="5">oggi</th></tr><tr>${head}${head}</tr></thead><tbody>${rows}` +
+  return `<table class="usage"><caption>Tokens per model (whole period read, and today)</caption><thead><tr><th rowspan="2">model</th>` +
+    `<th colspan="5">total</th><th colspan="5">today</th></tr><tr>${head}${head}</tr></thead><tbody>${rows}` +
     `<tr class="sum"><th scope="row">somma</th>${cells(report.grand)}${cells(report.grandToday)}</tr></tbody></table>`;
 }
 
 function agyBox(d: UsageData): string {
-  if (!d.agy.length) return `<p class="dim">Antigravity: token non disponibili (i suoi log non li riportano) e quota non letta.</p>`;
-  return `<p class="dim">Antigravity: token non disponibili (i suoi log non li riportano); resta la quota residua dei gruppi.</p><ul>` +
-    d.agy.map((g) => `<li><b>${e(g.name)}</b>: ${g.windows.map((w) => `${e(w.window)} ${w.remaining === null ? "n/d" : Math.round(w.remaining) + "% residua"}`).join(", ")}</li>`).join("") + `</ul>`;
+  if (!d.agy.length) return `<p class="dim">Antigravity: tokens not available (its logs do not report them) and quota not read.</p>`;
+  return `<p class="dim">Antigravity: tokens not available (its logs do not report them); the remaining group quota is shown.</p><ul>` +
+    d.agy.map((g) => `<li><b>${e(g.name)}</b>: ${g.windows.map((w) => `${e(w.window)} ${w.remaining === null ? "n/a" : Math.round(w.remaining) + "% residua"}`).join(", ")}</li>`).join("") + `</ul>`;
 }
 
-/** Corpo della pagina dei consumi (pannello editor). */
+/** Body of the usage page (editor panel). */
 export function renderUsageBody(d: UsageData | null, err: string | null): string {
-  if (!d) return `<h2>Consumi per modello</h2><p class="dim">${e(err ?? "calcolo in corso...")}</p>`;
+  if (!d) return `<h2>Usage per model</h2><p class="dim">${e(err ?? "computing...")}</p>`;
   const r = d.report;
-  return `<h2>Consumi per modello</h2>` +
-    `<p class="dim">Fonti locali: ${d.sources.claudeFiles} transcript di Claude Code (${d.sources.claudeEntries} messaggi con usage), ` +
-    `${d.sources.copilotLogs} log di Copilot. Calcolato in ${d.ms} ms. La cache letta pesa molto: è conteggiata a parte.</p>` +
-    `<h3>Per giorno (ultimi ${r.days.length})</h3>${stackSvg(r)}` +
-    `<h3>Impatto: ultimi ${r.days.length} giorni</h3>${impactSvg(r, "range")}` +
-    `<h3>Impatto: oggi</h3>${impactSvg(r, "today")}` +
-    `<h3>Dettaglio di oggi</h3><p class="dim">Per ora locale: i log di Copilot non riportano l'ora e compaiono solo nella tabella.</p>` +
+  return `<h2>Usage per model</h2>` +
+    `<p class="dim">Local sources: ${d.sources.claudeFiles} Claude Code transcripts (${d.sources.claudeEntries} messages with usage), ` +
+    `${d.sources.copilotLogs} Copilot logs. Computed in ${d.ms} ms. The cache read weighs a lot: it is counted separately.</p>` +
+    `<h3>Per day (last ${r.days.length})</h3>${stackSvg(r)}` +
+    `<h3>Impact: last ${r.days.length} days</h3>${impactSvg(r, "range")}` +
+    `<h3>Impact: today</h3>${impactSvg(r, "today")}` +
+    `<h3>Today's detail</h3><p class="dim">Per local hour: Copilot logs do not report the hour and appear only in the table.</p>` +
     `${dayHoursSvg(r)}${dayDetailTable(r)}` +
     `<h3>Tabella</h3>${usageTable(r)}<h3>Antigravity</h3>${agyBox(d)}`;
 }
 
-/** Riquadro compatto per la vista laterale. */
+/** Compact box for the side view. */
 export function renderUsageCompact(d: UsageData | null, err: string | null): string {
-  if (!d) return `<p class="dim">${e(err ?? "calcolo in corso...")}</p>`;
-  return `<p class="dim">ultimi ${d.report.days.length} giorni, quota per modello</p>${impactSvg(d.report, "range", true)}` +
-    `<p>oggi: <b>${e(fmtTokens(total(d.report.grandToday)))}</b> token · <button data-cmd="openUsage">Apri i consumi</button></p>`;
+  if (!d) return `<p class="dim">${e(err ?? "computing...")}</p>`;
+  return `<p class="dim">last ${d.report.days.length} days, share per model</p>${impactSvg(d.report, "range", true)}` +
+    `<p>today: <b>${e(fmtTokens(total(d.report.grandToday)))}</b> token · <button data-cmd="openUsage">Open usage</button></p>`;
 }
 
 export const USAGE_CSS = `.usagechart,.impact{width:100%;height:auto;display:block}

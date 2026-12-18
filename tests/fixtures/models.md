@@ -1,39 +1,39 @@
 # Tier → modello per harness
 
-Le regole parlano solo di tier. Questa tabella li traduce nei modelli di ogni harness.
+The rules speak only of tiers. This table translates them into each harness's models.
 
 | Tier      | Uso                                                        |
 |-----------|------------------------------------------------------------|
-| frontier  | pianificazione, architettura, revisione dopo bocciatura, merge, sicurezza |
-| standard  | implementazione di task di media complessità, primo passo di revisione |
-| veloce    | task meccanici, ricerche nel codice, riformattazioni       |
+| frontier  | planning, architecture, review after a rejection, merge, security |
+| standard  | implementation of medium-complexity tasks, first review step |
+| veloce    | mechanical tasks, code searches, reformatting (fast tier)  |
 
 ## Come si legge
 
-- Una riga per harness e tier. `Modelli` è l'**ordine di fallback**: si usa il primo
-  disponibile; se ha esaurito la quota si passa al successivo, equivalente nello stesso
-  tier. Anche per un errore del fornitore (timeout, 5xx, 429, modello rimosso) con un
-  gateway come OmniRoute: `agents-relay` passa al successivo e rimette in raffreddamento
-  quello che ha fallito (30 minuti; 24 ore se rimosso).
-- Prima i modelli inclusi nel piano, poi quelli a consumo, marcati `(consumo)`.
-- I modelli disponibili dipendono dalla **versione dell'harness** e dall'**account**
-  (piano): per questo sono nella riga, e quando cambiano la riga va riverificata.
-- `agents-coord model <id> <tier>` restituisce il modello da usare, saltando quelli con
-  quota esaurita.
+- One row per harness and tier. `Modelli` (models) is the **fallback order**: the first
+  available one is used; if its quota is exhausted, move to the next, equivalent one in the same
+  tier. The same applies to a provider error (timeout, 5xx, 429, model removed) with a
+  gateway such as OmniRoute: `agents-relay` moves to the next one and puts the one that
+  failed into cooldown (30 minutes; 24 hours if removed).
+- First the models included in the plan, then pay-per-use ones, marked `(consumo)`.
+- The available models depend on the **harness version** and on the **account**
+  (plan): that is why they are in the row, and when they change the row must be re-verified.
+- `agents-coord model <id> <tier>` returns the model to use, skipping those with an
+  exhausted quota.
 
 ## Chi compila la tabella
 
-- Ogni harness compila **solo le proprie righe** (una per tier), la prima volta che
-  `agents-coord doctor --harness <id>` le segnala come da inizializzare (regola 4).
-- Fonte, in ordine di preferenza:
-  1. il selettore o il comando di elenco dei modelli dell'harness;
-  2. se il selettore non è leggibile: la documentazione ufficiale dei modelli
-     disponibili per **quella versione** dell'harness e **quel piano** di account.
-  Mai la sola memoria del modello. Scrivi la fonte in `Fonte` e la data in `Verificato`.
-- Righe mancanti o con `da compilare` si compilano senza approvazione. Cambiare valori
-  già compilati è una revisione (regole 14 e 15). Righe verificate da più di 30 giorni,
-  o con versione o piano diversi da quelli attuali, vanno riverificate.
-- `id` è il nome usato in `agents-coord register <id>`.
+- Each harness fills in **only its own rows** (one per tier), the first time
+  `agents-coord doctor --harness <id>` reports them as to be initialized (rule 4).
+- Source, in order of preference:
+  1. the harness's model selector or model-listing command;
+  2. if the selector is not readable: the official documentation of the models
+     available for **that version** of the harness and **that plan** of the account.
+  Never the model's memory alone. Write the source in `Fonte` and the date in `Verificato`.
+- Missing rows or rows with `da compilare` (to be filled in) are filled in without approval. Changing
+  already-filled values is a revision (rules 14 and 15). Rows verified more than 30 days ago,
+  or with a version or plan different from the current ones, must be re-verified.
+- `id` is the name used in `agents-coord register <id>`.
 
 | id          | Versione  | Account (piano)           | Tier     | Modelli (ordine di fallback) | Fonte                                   | Verificato |
 |-------------|-----------|---------------------------|----------|------------------------------|-----------------------------------------|------------|
@@ -54,11 +54,11 @@ Le regole parlano solo di tier. Questa tabella li traduce nei modelli di ogni ha
 
 ## Orchestratore
 
-Graduatoria di merito per il ruolo di orchestratore (regola 4): pianificazione, revisione,
-merge e conflitti. Vince il primo con quota residua sufficiente; se il primo è esaurito e si
-ripristina entro 1 giorno si attende. Esclusi gli engine con soli modelli gratuiti (regola 3).
-Il merito si rivede con le revisioni: bocciature e correzioni del revisore annotate
-nell'handoff.
+Merit ranking for the orchestrator role (rule 4): planning, review,
+merge and conflicts. The first with enough remaining quota wins; if the first is exhausted and
+recovers within 1 day, wait. Engines with only free models are excluded (rule 3).
+Merit is revisited with reviews: rejections and reviewer corrections recorded
+in the handoff.
 
 | Posizione | Harness | Modello | Motivo | Data |
 |-----------|---------|---------|--------|------|
@@ -67,8 +67,8 @@ nell'handoff.
 
 ## Modelli valutati e non utilizzabili
 
-Prove con prompt sintetici tramite OmniRoute (chiamata di strumenti, poi un task reale con
-Copilot CLI in sandbox). Da ripetere se cambia la configurazione di OmniRoute.
+Tests with synthetic prompts through OmniRoute (tool calling, then a real task with
+Copilot CLI in a sandbox). To be repeated if the OmniRoute configuration changes.
 
 | Modello | Canale OmniRoute | Esito | Data |
 |---------|------------------|-------|------|
@@ -80,48 +80,48 @@ Copilot CLI in sandbox). Da ripetere se cambia la configurazione di OmniRoute.
 | Kimi K3.1 (senza `-pro`), Kimi K3 | `nvidia/moonshotai/…` (API ufficiale) | 404 per K3.1, 410 `model_shutdown` per K3; `kimi-k3.1-pro` invece funziona (tabella sopra). Senza il prefisso `nvidia/` OmniRoute non trova il modello | 2026-12-11 |
 | Kimi K3 (max, high, low) | `dva/…` (bridge di un account Devin CLI) | 503: bridge non configurato | 2026-12-11 |
 
-`cfp`, `dva` e `ddgw` sono canali non ufficiali (interfacce web o account in abbonamento): oltre a
-non funzionare, pongono problemi di condizioni d'uso e di conservazione dei dati. Non abilitarli
-senza decisione esplicita dell'utente.
+`cfp`, `dva` and `ddgw` are unofficial channels (web interfaces or subscription accounts): besides
+not working, they raise terms-of-use and data-retention problems. Do not enable them
+without the user's explicit decision.
 
 ## Misure per il cambio di tier
 
-Un modello cambia tier solo con misure: fonti indipendenti più l'esito delle revisioni
-frontier sui task del progetto. Chi rivede il lavoro di un modello in prova aggiunge una riga
-alla sua tabella. La promozione non tocca la regola 3: un modello gratuito resta escluso da
-sicurezza, segreti, dati personali e ruolo di orchestratore anche se promosso.
+A model changes tier only on measurements: independent sources plus the outcome of frontier
+reviews on the project's tasks. Whoever reviews the work of a model on trial adds a row
+to its table. Promotion does not affect rule 3: a free model stays excluded from
+security, secrets, personal data and the orchestrator role even if promoted.
 
-Criteri di promozione a frontier (esecuzione): almeno 8 task M rivisti, almeno l'80%
-approvato alla prima revisione con al più correzioni minori, nessuna regressione di
-sicurezza, e misure indipendenti confrontabili con i modelli frontier della tabella.
-Retrocessione: due bocciature consecutive su task dello stesso tier.
+Criteria for promotion to frontier (execution): at least 8 M tasks reviewed, at least 80%
+approved at first review with at most minor corrections, no security
+regressions, and independent measurements comparable with the table's frontier models.
+Demotion: two consecutive rejections on tasks of the same tier.
 
 ### Kimi K3.1 Pro (`nvidia/moonshotai/kimi-k3.1-pro`), tier standard, in prova da 2026-12-11
 
-Primo modello di Copilot con OmniRoute dal 2026-12-11, dopo i 429 di Nemotron 3 Ultra. Nessun
-task ancora rivisto: le righe si aggiungono con le revisioni.
+First Copilot model with OmniRoute since 2026-12-11, after the 429s of Nemotron 3 Ultra. No
+task reviewed yet: rows are added with the reviews.
 
 | Data | Progetto | Task | Effort | Esito della revisione | Correzioni del revisore | Note |
 |------|----------|------|--------|-----------------------|-------------------------|------|
 
 ### Nemotron 3 Ultra (`nvidia/nvidia/nemotron-3-ultra-550b-a55b`), tier standard, in prova da 2026-12-09
 
-Misure pubbliche (2026-12-09): SWE-bench Verified circa 69% e Terminal-Bench 2.1 circa 51%
-nella misura indipendente di Vals AI (riportata da BenchLM); NVIDIA dichiara 65–74% e
-54–56% a seconda dell'harness. Sullo stesso SWE-bench Verified di Vals AI (snapshot di
-settembre 2026) i modelli frontier sono intorno al 95–97%. Fonti:
+Public measurements (2026-12-09): SWE-bench Verified about 69% and Terminal-Bench 2.1 about 51%
+in Vals AI's independent measurement (reported by BenchLM); NVIDIA claims 65–74% and
+54–56% depending on the harness. On the same Vals AI SWE-bench Verified (September 2026
+snapshot) the frontier models are around 95–97%. Sources:
 https://www.vals.ai/benchmarks/swebench, https://benchlm.ai/models/nemotron-3-ultra,
 https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-NVFP4.
-Esito provvisorio: resta standard; le misure sul progetto decidono.
+Provisional outcome: stays standard; measurements on the project decide.
 
 | Data | Progetto | Task | Effort | Esito della revisione | Correzioni del revisore | Note |
 |------|----------|------|--------|-----------------------|-------------------------|------|
 
 ## Esecuzione dei task
 
-Delega decisa **dall'utente** per un harness: i task del tier indicato si eseguono con un
-tier inferiore. Pianificazione, architettura e merge restano frontier; la revisione segue i due passi (regola 4). Senza
-riga, ogni task si esegue con il proprio tier. `agents-coord next` ne tiene conto.
+Delegation decided **by the user** for a harness: tasks of the indicated tier are executed with a
+lower tier. Planning, architecture and merge stay frontier; review follows the two steps (rule 4). Without a
+row, every task is executed with its own tier. `agents-coord next` takes it into account.
 
 | id          | Tier del task | Tier di esecuzione | Decisione                                                      | Data       |
 |-------------|---------------|--------------------|----------------------------------------------------------------|------------|
@@ -130,9 +130,9 @@ riga, ogni task si esegue con il proprio tier. `agents-coord next` ne tiene cont
 
 ## Modello per sub-agent
 
-Se l'harness non può scegliere il modello di ogni sub-agent, i task sotto il tier della
-sessione si eseguono in sequenza con il modello della sessione (regola 7). Ogni harness
-compila la propria riga insieme alle righe dei modelli.
+If the harness cannot choose the model of each sub-agent, tasks below the session's
+tier are executed sequentially with the session's model (rule 7). Each harness
+fills in its own row together with the model rows.
 
 | id          | Modello per sub-agent | Come                                                        | Verificato |
 |-------------|-----------------------|-------------------------------------------------------------|------------|
@@ -141,6 +141,6 @@ compila la propria riga insieme alle righe dei modelli.
 | copilot     | sì (CLI)              | `copilot -p --model <id>` lanciato come processo separato (anche da `agents-relay`: task S; con OmniRoute anche M) | 2026-12-09 |
 | antigravity | sì (CLI)              | `agy -p --model <id>` lanciato come processo separato (anche da `agents-relay`) | 2026-12-08 |
 
-Da chiarire alla prossima revisione: posizionamento di Fable 5.2
-(`claude-fable-5-2`) rispetto a Opus 5.5 nel tier frontier, e piano dell'account
-Claude (modelli inclusi o a consumo).
+To be clarified at the next review: placement of Fable 5.2
+(`claude-fable-5-2`) relative to Opus 5.5 in the frontier tier, and the Claude
+account plan (included or pay-per-use models).

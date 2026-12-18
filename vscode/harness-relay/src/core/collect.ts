@@ -1,4 +1,4 @@
-// Raccolta dei dati: solo lettura di file locali e un comando fisso via execFile.
+// Data collection: only reads local files and one fixed command via execFile.
 import { execFile } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -33,7 +33,7 @@ export interface LockInfo {
   task: string;
   session: string;
   active: boolean;
-  since: number | null; // data di modifica del file di lock
+  since: number | null; // modification time of the lock file
 }
 
 export interface RemoteInfo {
@@ -42,7 +42,7 @@ export interface RemoteInfo {
   remotes: Remote[];
   authors: OtherAuthor[];
   branches: RemoteBranch[];
-  lastFetch: number | null; // epoch, null se mai
+  lastFetch: number | null; // epoch, null if never
 }
 
 export type RemoteCheck = { at: number; remote: string; result: Result<LsRemote> };
@@ -52,24 +52,24 @@ export interface Snapshot {
   top: string | null;
   common: string | null;
   relay: Result<RelayParse>;
-  procs: Result<RelayProc[]>; // processi lanciati dal relay (state.json)
+  procs: Result<RelayProc[]>; // processes launched by the relay (state.json)
   claudeUsage: Result<ClaudeUsage | null>;
   copilot: Result<{ name: string; remaining: number }[]>;
-  copilotBlocked: Result<{ at: number; log: string } | null>; // ultima esecuzione fermata da un 429
+  copilotBlocked: Result<{ at: number; log: string } | null>; // last run stopped by a 429
   sessions: Result<SessionInfo[]>;
   locks: Result<LockInfo[]>;
   mergeLock: Result<LockInfo | null>;
   quotaSigns: Result<QuotaSign[]>;
   plan: Result<PlanSummary>;
-  briefs: Record<string, string>; // task -> effort ("" se il brief non ha Effort)
-  logs: Record<string, number>; // task -> numero di log di sessioni che l'hanno lavorato
+  briefs: Record<string, string>; // task -> effort ("" if the brief has no Effort)
+  logs: Record<string, number>; // task -> number of session logs that worked on it
   stopped: Record<string, number>; // task interrotti dall'utente (agents-relay stop) -> epoch
   log: Result<LogLine[]>;
   rulesVersion: Result<string>;
   remote: Result<RemoteInfo>;
 }
 
-/** Legge un file di testo, al massimo 1 MB; null se assente. */
+/** Reads a text file, at most 1 MB; null if absent. */
 export function readSmall(file: string): string | null {
   let fd: number | undefined;
   try {
@@ -98,7 +98,7 @@ function run(cmd: string, args: string[], cwd: string): Promise<{ stdout: string
   });
 }
 
-/** Ultimi `bytes` byte di un file di testo; null se assente. */
+/** Last `bytes` bytes of a text file; null if absent. */
 function readTail(file: string, bytes: number): string | null {
   let fd: number | undefined;
   try {
@@ -133,15 +133,15 @@ export async function collect(repoDir: string, nowSec = Date.now() / 1000): Prom
 
   const snap: Snapshot = {
     now: nowSec, top: null, common: null,
-    relay: fail("repository non trovato"), procs: fail("repository non trovato"),
-    claudeUsage: fail("repository non trovato"),
-    copilot: fail("n/d"), copilotBlocked: fail("repository non trovato"), sessions: fail("repository non trovato"),
-    locks: fail("repository non trovato"), mergeLock: fail("repository non trovato"),
-    quotaSigns: fail("n/d"), plan: fail("repository non trovato"), briefs: {}, logs: {}, stopped: {},
-    log: fail("repository non trovato"), rulesVersion: fail("n/d"), remote: fail("repository non trovato"),
+    relay: fail("repository not found"), procs: fail("repository not found"),
+    claudeUsage: fail("repository not found"),
+    copilot: fail("n/a"), copilotBlocked: fail("repository not found"), sessions: fail("repository not found"),
+    locks: fail("repository not found"), mergeLock: fail("repository not found"),
+    quotaSigns: fail("n/a"), plan: fail("repository not found"), briefs: {}, logs: {}, stopped: {},
+    log: fail("repository not found"), rulesVersion: fail("n/a"), remote: fail("repository not found"),
   };
 
-  // Fonti indipendenti dal repository.
+  // Sources independent of the repository.
   snap.claudeUsage = tryRead(() => {
     const t = readSmall(path.join(stateRelay, "usage-claude-cli.json"));
     return t === null ? null : parseClaudeUsage(t);
@@ -181,7 +181,7 @@ export async function collect(repoDir: string, nowSec = Date.now() / 1000): Prom
   const topDir = snap.top;
 
   const r = await run("agents-relay", ["status", "--json"], topDir);
-  if (r.failed && r.code === "ENOENT") snap.relay = fail("agents-relay non trovato");
+  if (r.failed && r.code === "ENOENT") snap.relay = fail("agents-relay not found");
   else snap.relay = ok(parseRelayOutput(r.stdout, r.stderr, r.failed));
 
   snap.procs = tryRead(() => {
@@ -191,7 +191,7 @@ export async function collect(repoDir: string, nowSec = Date.now() / 1000): Prom
   try {
     const t = readSmall(path.join(S, "relay", "state.json"));
     if (t !== null) snap.stopped = parseStopped(t);
-  } catch { /* stato illeggibile: nessun task interrotto noto */ }
+  } catch { /* unreadable state: no stopped task known */ }
   try {
     snap.logs = logCounts(readTailText(path.join(S, "relay", "log"), EVENTS_TAIL)?.text ?? "");
   } catch { /* log eventi illeggibile */ }
@@ -221,7 +221,7 @@ export async function collect(repoDir: string, nowSec = Date.now() / 1000): Prom
     let since: number | null = null;
     try {
       since = fs.statSync(file).mtimeMs / 1000;
-    } catch { /* lock sparito nel frattempo */ }
+    } catch { /* lock vanished in the meantime */ }
     return { task, session, active: sessionMap.get(session)?.active ?? false, since };
   };
   snap.locks = tryRead(() => {
@@ -238,7 +238,7 @@ export async function collect(repoDir: string, nowSec = Date.now() / 1000): Prom
 
   snap.plan = tryRead(() => {
     const t = readSmall(path.join(topDir, ".agents", "PLAN.md"));
-    if (t === null) throw new Error("PLAN.md assente");
+    if (t === null) throw new Error("PLAN.md missing");
     return summarizePlan(parsePlan(t));
   });
   if (snap.plan.ok) {
@@ -280,7 +280,7 @@ function tryRead<T>(fn: () => T): Result<T> {
   }
 }
 
-/** Percorso del brief, verificato dentro `S/relay/tasks`; null se l'id non è valido. */
+/** Path of the brief, verified inside `S/relay/tasks`; null if the id is not valid. */
 export function briefPath(common: string, task: unknown): string | null {
   if (!isValidTaskId(task)) return null;
   const dir = path.resolve(common, "agents", "relay", "tasks");
@@ -311,7 +311,7 @@ async function collectRemote(top: string, common: string): Promise<Result<Remote
     let lastFetch: number | null = null;
     try {
       lastFetch = fs.statSync(path.join(common, "FETCH_HEAD")).mtimeMs / 1000;
-    } catch { /* mai eseguito */ }
+    } catch { /* never run */ }
     const am = readSmall(path.join(top, "AGENTS.md"));
     const maintainers = am === null ? [] : parseMaintainers(am);
     return ok({ sharing: classifySharing(maintainers, remotes.length, authors.length),
@@ -321,10 +321,10 @@ async function collectRemote(top: string, common: string): Promise<Result<Remote
   }
 }
 
-/** Unico accesso alla rete, solo su richiesta esplicita: nessun fetch, nessuna scrittura. */
+/** The only network access, on explicit request only: no fetch, no writes. */
 export async function checkRemote(top: string, remote: string): Promise<RemoteCheck> {
   const at = Date.now() / 1000;
-  if (!isValidRemoteName(remote)) return { at, remote, result: fail("nome del remote non valido") };
+  if (!isValidRemoteName(remote)) return { at, remote, result: fail("invalid remote name") };
   const r = await new Promise<{ stdout: string; failed: boolean; stderr: string }>((resolve) => {
     execFile("git", ["ls-remote", "--refs", remote, "refs/claims/*", "refs/heads/agent/*"],
       { cwd: top, timeout: 20_000, maxBuffer: 256 * 1024, encoding: "utf8",
@@ -332,10 +332,10 @@ export async function checkRemote(top: string, remote: string): Promise<RemoteCh
       (err, stdout, stderr) => resolve({ stdout, stderr, failed: err !== null }));
   });
   if (r.failed) {
-    // Il messaggio può contenere l'URL: non lo riportiamo, solo un esito generico.
+    // The message may contain the URL: we do not report it, only a generic outcome.
     const offline = /resolve|connect|network|timed out/i.test(r.stderr);
     const auth = /auth|denied|permission|credential/i.test(r.stderr);
-    return { at, remote, result: fail(offline ? "remote non raggiungibile" : auth ? "autenticazione non riuscita" : "controllo non riuscito") };
+    return { at, remote, result: fail(offline ? "remote unreachable" : auth ? "authentication failed" : "check failed") };
   }
   return { at, remote, result: ok(parseLsRemote(r.stdout)) };
 }

@@ -1,4 +1,4 @@
-// Parser puri per la sezione "Collaboratori remoti" (regola 0: progetti condivisi).
+// Pure parsers for the "Remote collaborators" section (rule 0: shared projects).
 
 const REMOTE_NAME = /^[A-Za-z0-9._-]{1,64}$/;
 
@@ -6,7 +6,7 @@ export function isValidRemoteName(n: unknown): n is string {
   return typeof n === "string" && REMOTE_NAME.test(n);
 }
 
-/** Toglie le credenziali (`user:pass@`, `token@`) dagli URL con schema; lascia host e percorso. */
+/** Strips credentials (`user:pass@`, `token@`) from URLs with a scheme; keeps host and path. */
 export function sanitizeUrl(url: string): string {
   return url.trim().replace(/^([A-Za-z][A-Za-z0-9+.-]*:\/\/)[^/@\s]*@/, "$1");
 }
@@ -16,7 +16,7 @@ export interface Remote {
   url: string;
 }
 
-/** `git remote -v`: nome e URL ripulito, una riga per remote. */
+/** `git remote -v`: name and sanitized URL, one line per remote. */
 export function parseRemotes(text: string): Remote[] {
   const seen = new Map<string, Remote>();
   for (const line of text.split(/\r?\n/)) {
@@ -50,7 +50,7 @@ export interface OtherAuthor {
   name: string;
   commits: number;
   last: number;
-  domain: string; // solo il dominio: l'email è un dato personale
+  domain: string; // domain only: the email is personal data
 }
 
 export function emailDomain(email: string): string {
@@ -58,7 +58,7 @@ export function emailDomain(email: string): string {
   return i < 0 ? "" : email.slice(i + 1);
 }
 
-/** Autori diversi dall'utente locale (confronto sull'email), con numero di commit e ultimo. */
+/** Authors other than the local user (compared by email), with commit count and latest. */
 export function otherAuthors(entries: LogEntry[], localEmail: string): OtherAuthor[] {
   const me = localEmail.trim().toLowerCase();
   const map = new Map<string, OtherAuthor>();
@@ -81,7 +81,7 @@ export interface RemoteBranch {
 
 /**
  * `git for-each-ref refs/remotes --format=%(refname:short)%09%(committerdate:unix)%09%(authorname)%09%(authoremail)`
- * Tiene i soli `*​/agent/*` il cui autore (email) non è l'utente locale.
+ * Keeps only the `*​/agent/*` whose author (email) is not the local user.
  */
 export function parseRemoteBranches(text: string, localEmail: string): RemoteBranch[] {
   const me = localEmail.trim().toLowerCase();
@@ -116,7 +116,7 @@ export function parseLsRemote(text: string): LsRemote {
   return { claims, branches };
 }
 
-/** Nomi dei maintainer: elenco puntato sotto un titolo che contiene "Maintainer". */
+/** Maintainer names: bulleted list under a heading that contains "Maintainer". */
 export function parseMaintainers(agentsMd: string): string[] {
   const names: string[] = [];
   let inside = false;
@@ -145,7 +145,7 @@ export interface Sharing {
 
 export function classifySharing(maintainers: string[], remotes: number, others: number): Sharing {
   if (maintainers.length > 0) return { shared: true, reason: "maintainer elencati in AGENTS.md" };
-  if (others > 0) return { shared: true, reason: "autori diversi sul remote" };
-  if (remotes === 0) return { shared: false, reason: "nessun remote" };
-  return { shared: false, reason: "nessun altro autore sul remote" };
+  if (others > 0) return { shared: true, reason: "different authors on the remote" };
+  if (remotes === 0) return { shared: false, reason: "no remote" };
+  return { shared: false, reason: "no other author on the remote" };
 }

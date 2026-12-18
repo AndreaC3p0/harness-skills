@@ -20,7 +20,7 @@ setup() {
 	[ "$status" -eq 0 ]
 	for t in "${TARGETS[@]}"; do
 		grep -qxF "<!-- harness-skills:begin -->" "$t"
-		grep -q "Sicurezza by design" "$t"
+		grep -q "Security by design" "$t"
 	done
 	[ "$(readlink "$HOME/.local/share/harness-skills")" = "$ROOT" ]
 	[ "$(readlink "$HOME/.local/bin/agents-coord")" = "$ROOT/bin/agents-coord" ]
@@ -33,7 +33,7 @@ setup() {
 	"$ROOT/install.sh"
 	run "$ROOT/install.sh"
 	[ "$status" -eq 0 ]
-	[[ $output != *"aggiornato:"* ]]
+	[[ $output != *"updated:"* ]]
 	for t in "${TARGETS[@]}"; do
 		[ "$(grep -cxF "<!-- harness-skills:begin -->" "$t")" -eq 1 ]
 	done
@@ -52,10 +52,10 @@ setup() {
 	"$ROOT/install.sh"
 	run "$ROOT/install.sh" --check
 	[ "$status" -eq 0 ]
-	sed -i 's/Sicurezza by design/Sicurezza dopo/' "$HOME/.codex/AGENTS.md"
+	sed -i 's/Security by design/Security later/' "$HOME/.codex/AGENTS.md"
 	run "$ROOT/install.sh" --check
 	[ "$status" -eq 1 ]
-	[[ $output == *"DA AGGIORNARE: $HOME/.codex/AGENTS.md"* ]]
+	[[ $output == *"NEEDS UPDATE: $HOME/.codex/AGENTS.md"* ]]
 }
 
 @test "--check non scrive nulla" {
@@ -83,7 +83,7 @@ setup() {
 @test "non sovrascrive un file reale al posto di un collegamento" {
 	mkdir -p "$HOME/.local/share/harness-skills"
 	run "$ROOT/install.sh"
-	[[ $output == *"non è un collegamento"* ]]
+	[[ $output == *"is not a symlink"* ]]
 	[ -d "$HOME/.local/share/harness-skills" ] && [ ! -L "$HOME/.local/share/harness-skills" ]
 }
 

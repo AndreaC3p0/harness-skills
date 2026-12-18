@@ -1,44 +1,44 @@
 # Tier → modello per harness
 
-Le regole parlano solo di tier. Questa tabella li traduce nei modelli di ogni harness.
+The rules speak only of tiers. This table translates them into each harness's models.
 
-**Questo è il modello generico del repository.** La tabella vera è personale (abbonamenti, piani e
-quote di chi lavora) e sta fuori dal repository, in `~/.config/harness-skills/models.md`
-(`$XDG_CONFIG_HOME/harness-skills/models.md`): `install.sh` la crea da questo modello se manca, e
-`agents-coord` e `agents-relay` leggono quella, poi questo file. Non si committano i valori personali.
+**This is the repository's generic template.** The real table is personal (subscriptions, plans and
+quotas of whoever works) and lives outside the repository, in `~/.config/harness-skills/models.md`
+(`$XDG_CONFIG_HOME/harness-skills/models.md`): `install.sh` creates it from this template if missing, and
+`agents-coord` and `agents-relay` read that one, then this file. Personal values are not committed.
 
 | Tier      | Uso                                                        |
 |-----------|------------------------------------------------------------|
-| frontier  | pianificazione, architettura, revisione dopo bocciatura, merge, sicurezza |
-| standard  | implementazione di task di media complessità, primo passo di revisione |
-| veloce    | task meccanici, ricerche nel codice, riformattazioni       |
+| frontier  | planning, architecture, review after a rejection, merge, security |
+| standard  | implementation of medium-complexity tasks, first review step |
+| veloce    | mechanical tasks, code searches, reformatting (fast tier)  |
 
 ## Come si legge
 
-- Una riga per harness e tier. `Modelli` è l'**ordine di fallback**: si usa il primo
-  disponibile; se ha esaurito la quota si passa al successivo, equivalente nello stesso
-  tier. Anche per un errore del fornitore (timeout, 5xx, 429, modello rimosso) con un
-  gateway come OmniRoute: `agents-relay` passa al successivo e rimette in raffreddamento
-  quello che ha fallito (30 minuti; 24 ore se rimosso).
-- Prima i modelli inclusi nel piano, poi quelli a consumo, marcati `(consumo)`.
-- I modelli disponibili dipendono dalla **versione dell'harness** e dall'**account**
-  (piano): per questo sono nella riga, e quando cambiano la riga va riverificata.
-- `agents-coord model <id> <tier>` restituisce il modello da usare, saltando quelli con
-  quota esaurita.
+- One row per harness and tier. `Modelli` (models) is the **fallback order**: the first
+  available one is used; if its quota is exhausted, move to the next, equivalent one in the same
+  tier. The same applies to a provider error (timeout, 5xx, 429, model removed) with a
+  gateway such as OmniRoute: `agents-relay` moves to the next one and puts the one that
+  failed into cooldown (30 minutes; 24 hours if removed).
+- First the models included in the plan, then pay-per-use ones, marked `(consumo)`.
+- The available models depend on the **harness version** and on the **account**
+  (plan): that is why they are in the row, and when they change the row must be re-verified.
+- `agents-coord model <id> <tier>` returns the model to use, skipping those with an
+  exhausted quota.
 
 ## Chi compila la tabella
 
-- Ogni harness compila **solo le proprie righe** (una per tier), la prima volta che
-  `agents-coord doctor --harness <id>` le segnala come da inizializzare (regola 4).
-- Fonte, in ordine di preferenza:
-  1. il selettore o il comando di elenco dei modelli dell'harness;
-  2. se il selettore non è leggibile: la documentazione ufficiale dei modelli
-     disponibili per **quella versione** dell'harness e **quel piano** di account.
-  Mai la sola memoria del modello. Scrivi la fonte in `Fonte` e la data in `Verificato`.
-- Righe mancanti o con `da compilare` si compilano senza approvazione. Cambiare valori
-  già compilati è una revisione (regole 14 e 15). Righe verificate da più di 30 giorni,
-  o con versione o piano diversi da quelli attuali, vanno riverificate.
-- `id` è il nome usato in `agents-coord register <id>`.
+- Each harness fills in **only its own rows** (one per tier), the first time
+  `agents-coord doctor --harness <id>` reports them as to be initialized (rule 4).
+- Source, in order of preference:
+  1. the harness's model selector or model-listing command;
+  2. if the selector is not readable: the official documentation of the models
+     available for **that version** of the harness and **that plan** of the account.
+  Never the model's memory alone. Write the source in `Fonte` and the date in `Verificato`.
+- Missing rows or rows with `da compilare` (to be filled in) are filled in without approval. Changing
+  already-filled values is a revision (rules 14 and 15). Rows verified more than 30 days ago,
+  or with a version or plan different from the current ones, must be re-verified.
+- `id` is the name used in `agents-coord register <id>`.
 
 | id          | Versione  | Account (piano)           | Tier     | Modelli (ordine di fallback) | Fonte                                   | Verificato |
 |-------------|-----------|---------------------------|----------|------------------------------|-----------------------------------------|------------|
@@ -57,42 +57,42 @@ quote di chi lavora) e sta fuori dal repository, in `~/.config/harness-skills/mo
 
 ## Orchestratore
 
-Graduatoria di merito per il ruolo di orchestratore (regola 4): pianificazione, revisione,
-merge e conflitti. Vince il primo con quota residua sufficiente; se il primo è esaurito e si
-ripristina entro 1 giorno si attende. Esclusi gli engine con soli modelli gratuiti (regola 3).
-Il merito si rivede con le revisioni: bocciature e correzioni del revisore annotate
-nell'handoff.
+Merit ranking for the orchestrator role (rule 4): planning, review,
+merge and conflicts. The first with enough remaining quota wins; if the first is exhausted and
+recovers within 1 day, wait. Engines with only free models are excluded (rule 3).
+Merit is revisited with reviews: rejections and reviewer corrections recorded
+in the handoff.
 
 | Posizione | Harness | Modello | Motivo | Data |
 |-----------|---------|---------|--------|------|
 
 ## Misure per il cambio di tier
 
-Un modello cambia tier solo con misure: fonti indipendenti più l'esito delle revisioni
-frontier sui task del progetto. Chi rivede il lavoro di un modello in prova aggiunge una riga
-alla sua tabella (data, progetto, task, effort, esito della revisione, correzioni del revisore,
-note). La promozione non tocca la regola 3: un modello gratuito resta escluso da
-sicurezza, segreti, dati personali e ruolo di orchestratore anche se promosso.
+A model changes tier only on measurements: independent sources plus the outcome of frontier
+reviews on the project's tasks. Whoever reviews the work of a model on trial adds a row
+to its table (date, project, task, effort, review outcome, reviewer corrections,
+notes). Promotion does not affect rule 3: a free model stays excluded from
+security, secrets, personal data and the orchestrator role even if promoted.
 
-Criteri di promozione a frontier (esecuzione): almeno 8 task M rivisti, almeno l'80%
-approvato alla prima revisione con al più correzioni minori, nessuna regressione di
-sicurezza, e misure indipendenti confrontabili con i modelli frontier della tabella.
-Retrocessione: due bocciature consecutive su task dello stesso tier.
+Criteria for promotion to frontier (execution): at least 8 M tasks reviewed, at least 80%
+approved at first review with at most minor corrections, no security
+regressions, and independent measurements comparable with the table's frontier models.
+Demotion: two consecutive rejections on tasks of the same tier.
 
 ## Esecuzione dei task
 
-Delega decisa **dall'utente** per un harness: i task del tier indicato si eseguono con un
-tier inferiore. Pianificazione, architettura e merge restano frontier; la revisione segue i due passi (regola 4). Senza
-riga, ogni task si esegue con il proprio tier. `agents-coord next` ne tiene conto.
+Delegation decided **by the user** for a harness: tasks of the indicated tier are executed with a
+lower tier. Planning, architecture and merge stay frontier; review follows the two steps (rule 4). Without a
+row, every task is executed with its own tier. `agents-coord next` takes it into account.
 
 | id          | Tier del task | Tier di esecuzione | Decisione                                                      | Data       |
 |-------------|---------------|--------------------|----------------------------------------------------------------|------------|
 
 ## Modello per sub-agent
 
-Se l'harness non può scegliere il modello di ogni sub-agent, i task sotto il tier della
-sessione si eseguono in sequenza con il modello della sessione (regola 7). Ogni harness
-compila la propria riga insieme alle righe dei modelli.
+If the harness cannot choose the model of each sub-agent, tasks below the session's
+tier are executed sequentially with the session's model (rule 7). Each harness
+fills in its own row together with the model rows.
 
 | id          | Modello per sub-agent | Come                                                        | Verificato |
 |-------------|-----------------------|-------------------------------------------------------------|------------|

@@ -1,4 +1,4 @@
-// Mappa visiva animata dell'interazione tra harness, modelli (tier e fallback) e fasi di build secondo harness-skills.
+// Animated visual map of the interaction between harnesses, models (tiers and fallbacks) and build phases according to harness-skills.
 import type { Snapshot } from "./collect";
 import { escapeHtml as e } from "./util";
 
@@ -32,48 +32,48 @@ const HARNESSES: HarnessSpec[] = [
   {
     id: "claude-code",
     name: "Claude Code",
-    role: "Orchestratore #1 · Esecuzione",
-    account: "v2.1.336 · Piano Claude",
-    rank: "Orchestratore 1°",
+    role: "Orchestrator #1 · Execution",
+    account: "v2.1.336 · Claude plan",
+    rank: "Orchestrator 1st",
     subagent: "Agent(model=opus|sonnet|haiku)",
     tiers: [
-      { tier: "frontier", models: ["claude-opus-5-5"], note: "Pianificazione, ADR, revisione, merge, sicurezza" },
-      { tier: "standard", models: ["claude-sonnet-5-5"], note: "Coding e delega esecuzione frontier→standard" },
-      { tier: "veloce", models: ["claude-haiku-5-5"], note: "Ricerche nel codice, task meccanici" },
+      { tier: "frontier", models: ["claude-opus-5-5"], note: "Planning, ADRs, review, merge, security" },
+      { tier: "standard", models: ["claude-sonnet-5-5"], note: "Coding and execution delegation frontier→standard" },
+      { tier: "veloce", models: ["claude-haiku-5-5"], note: "Code searches, mechanical tasks" },
     ],
     rules: [
-      "Regola 4: primo orchestratore in graduatoria; cede ad Antigravity se esaurito oltre 1 giorno.",
-      "Delega esecuzione: i task frontier non di sicurezza vengono eseguiti su Sonnet, con revisione Opus.",
-      "Regola 8: cede con agents-relay yield e riprende al ripristino della quota.",
+      "Rule 4: first orchestrator in the ranking; hands over to Antigravity if exhausted for more than 1 day.",
+      "Execution delegation: non-security frontier tasks run on Sonnet, with Opus review.",
+      "Rule 8: hands over with agents-relay yield and resumes when the quota is restored.",
     ],
   },
   {
     id: "antigravity",
     name: "Antigravity",
-    role: "Orchestratore #2 · Esecuzione",
+    role: "Orchestrator #2 · Execution",
     account: "v1.5.29 · Google AI Pro",
-    rank: "Orchestratore 2°",
+    rank: "Orchestrator 2nd",
     subagent: "agy -p --model <id>",
     tiers: [
-      { tier: "frontier", models: ["gemini-4-carbon-high", "claude-opus-5-5-medium"], note: "Orchestratore di riserva, revisioni, sicurezza" },
-      { tier: "standard", models: ["gemini-4-neon-medium", "claude-sonnet-5-5-medium"], note: "Coding e delega esecuzione frontier→standard" },
-      { tier: "veloce", models: ["gemini-4-hydrogen-medium", "claude-sonnet-5-5-low"], note: "Esplorazione e task rapidi" },
+      { tier: "frontier", models: ["gemini-4-carbon-high", "claude-opus-5-5-medium"], note: "Backup orchestrator, reviews, security" },
+      { tier: "standard", models: ["gemini-4-neon-medium", "claude-sonnet-5-5-medium"], note: "Coding and execution delegation frontier→standard" },
+      { tier: "veloce", models: ["gemini-4-hydrogen-medium", "claude-sonnet-5-5-low"], note: "Exploration and quick tasks" },
     ],
     rules: [
-      "Regola 4: subentra come orchestratore quando Claude Code è esaurito oltre 1 giorno.",
-      "Delega generale (13/12/2026): sviluppa su standard, revisione finale sempre frontier.",
-      "Regola 8: restituisce la palla a Claude Code al ripristino della quota.",
+      "Rule 4: takes over as orchestrator when Claude Code is exhausted for more than 1 day.",
+      "General delegation (13/12/2026): develops on standard, final review always frontier.",
+      "Rule 8: hands the baton back to Claude Code when the quota is restored.",
     ],
   },
   {
     id: "copilot",
     name: "Copilot CLI",
-    role: "Worker Sandbox · Modelli Open",
+    role: "Sandbox worker · Open models",
     account: "v1.0.123 · OmniRoute Free + Free",
-    rank: "Solo esecuzione (escluso orchestratore)",
+    rank: "Execution only (excluded from orchestrator)",
     subagent: "copilot -p --model <id> (sandbox)",
     tiers: [
-      { tier: "frontier", models: ["non disponibile"], note: "Bloccato: modelli gratuiti / piano Free senza frontier" },
+      { tier: "frontier", models: ["not available"], note: "Blocked: free models / Free plan without frontier" },
       {
         tier: "standard",
         models: [
@@ -83,7 +83,7 @@ const HARNESSES: HarnessSpec[] = [
           "nvidia/poolside/laguna-xs-2.1",
           "auto (fallback GitHub Free)",
         ],
-        note: "Task S/M non sensibili, solo in sandbox senza segreti",
+        note: "Non-sensitive S/M tasks, only in a sandbox without secrets",
       },
       {
         tier: "veloce",
@@ -92,30 +92,30 @@ const HARNESSES: HarnessSpec[] = [
           "nvidia/poolside/laguna-xs-2.1",
           "auto (fallback GitHub Free)",
         ],
-        note: "Task meccanici e S in sandbox",
+        note: "Mechanical and S tasks in a sandbox",
       },
     ],
     rules: [
-      "Regola 3: sandbox OS senza .env, credenziali, socket Docker o dati personali.",
-      "Regola 4: fallback automatico su OmniRoute su errori 429/5xx/timeout (cooldown 30m).",
-      "Regola 5 & 8: ogni branch Copilot richiede revisione frontier obbligatoria prima del merge.",
+      "Rule 3: OS sandbox without .env, credentials, Docker socket or personal data.",
+      "Rule 4: automatic fallback to OmniRoute on 429/5xx/timeout errors (30m cooldown).",
+      "Rule 5 & 8: every Copilot branch requires a mandatory frontier review before merge.",
     ],
   },
   {
     id: "codex",
     name: "Codex",
-    role: "Harness secondario",
-    account: "Righe modelli da compilare",
-    rank: "Non assegnato",
-    subagent: "da compilare in rules/models.md",
+    role: "Secondary harness",
+    account: "Model rows to be filled in",
+    rank: "Unassigned",
+    subagent: "to be filled in rules/models.md",
     tiers: [
-      { tier: "frontier", models: ["da compilare"], note: "Inizializzato al primo doctor dell'harness" },
-      { tier: "standard", models: ["da compilare"], note: "Inizializzato al primo doctor dell'harness" },
-      { tier: "veloce", models: ["da compilare"], note: "Inizializzato al primo doctor dell'harness" },
+      { tier: "frontier", models: ["to be filled in"], note: "Initialized at the harness's first doctor run" },
+      { tier: "standard", models: ["to be filled in"], note: "Initialized at the harness's first doctor run" },
+      { tier: "veloce", models: ["to be filled in"], note: "Initialized at the harness's first doctor run" },
     ],
     rules: [
-      "Regola 4: compila le proprie righe da selettore ufficiale o doc alla prima attivazione.",
-      "Regola 8: coordinato tramite agents-coord register / next / claim.",
+      "Rule 4: fills in its own rows from the official picker or docs at first activation.",
+      "Rule 8: coordinated through agents-coord register / next / claim.",
     ],
   },
 ];
@@ -123,43 +123,43 @@ const HARNESSES: HarnessSpec[] = [
 const PHASES: PhaseSpec[] = [
   {
     id: "plan",
-    label: "1. Pianificazione",
+    label: "1. Planning",
     tier: "frontier",
-    summary: "Definizione di .agents/PLAN.md, ADR, file disgiunti, tier dei task e sezione sicurezza.",
+    summary: "Definition of .agents/PLAN.md, ADRs, disjoint files, task tiers and security section.",
     harnesses: ["Claude Code (claude-opus-5-5)", "Antigravity (gemini-4-carbon-high)"],
-    ruleRef: "Regola 3 · Regola 4 · Regola 9",
+    ruleRef: "Rule 3 · Rule 4 · Rule 9",
   },
   {
     id: "code",
     label: "2. Coding & Worktree",
     tier: "standard / veloce",
-    summary: "Sviluppo isolato su branch agent/<harness>/<task-id> con delega frontier→standard per task non sensibili.",
+    summary: "Isolated development on branch agent/<harness>/<task-id> with frontier→standard delegation for non-sensitive tasks.",
     harnesses: ["Claude (Sonnet/Haiku)", "Antigravity (Neon/Hydrogen)", "Copilot (Kimi K3.1 Pro / Nemotron)"],
-    ruleRef: "Regola 4 · Regola 7 · Regola 8",
+    ruleRef: "Rule 4 · Rule 7 · Rule 8",
   },
   {
     id: "security",
-    label: "3. Sicurezza & Segreti",
-    tier: "frontier obbligatorio",
-    summary: "Auth, crittografia, segreti, RLS, policy e dati personali: bloccati per modelli gratuiti/sandbox.",
+    label: "3. Security & Secrets",
+    tier: "frontier mandatory",
+    summary: "Auth, cryptography, secrets, RLS, policies and personal data: blocked for free/sandbox models.",
     harnesses: ["Claude Code (claude-opus-5-5)", "Antigravity (gemini-4-carbon-high)"],
-    ruleRef: "Regola 3 · Regola 4 (nessuna delega)",
+    ruleRef: "Rule 3 · Rule 4 (no delegation)",
   },
   {
     id: "review",
-    label: "4. Revisione & Escalation",
-    tier: "frontier obbligatorio",
-    summary: "Verifica suite e sicurezza prima del merge. 1ª bocciatura: stesso tier; ≥2ª bocciatura: tier superiore.",
-    harnesses: ["Orchestratore attivo (Opus 5.5 / Carbon High)"],
-    ruleRef: "Regola 4 · Regola 5 · Regola 8",
+    label: "4. Review & Escalation",
+    tier: "frontier mandatory",
+    summary: "Suite and security check before merge. 1st rejection: same tier; ≥2nd rejection: higher tier.",
+    harnesses: ["Active orchestrator (Opus 5.5 / Carbon High)"],
+    ruleRef: "Rule 4 · Rule 5 · Rule 8",
   },
   {
     id: "merge",
     label: "5. Merge & Handoff",
     tier: "frontier",
-    summary: "Integrazione su main dentro agents-coord merge-lock, gitleaks, pulizia worktree e update HANDOFF.md.",
-    harnesses: ["Orchestratore attivo (Opus 5.5 / Carbon High)"],
-    ruleRef: "Regola 2 · Regola 7 · Regola 8 · Regola 9",
+    summary: "Integration on main inside agents-coord merge-lock, gitleaks, worktree cleanup and HANDOFF.md update.",
+    harnesses: ["Active orchestrator (Opus 5.5 / Carbon High)"],
+    ruleRef: "Rule 2 · Rule 7 · Rule 8 · Rule 9",
   },
 ];
 
@@ -177,7 +177,7 @@ interface LiveInfo {
 
 function deriveLiveInfo(s: Snapshot): LiveInfo {
   const relay = s.relay.ok && s.relay.value.kind === "ok" ? s.relay.value.status : null;
-  const holder = relay?.holder ?? "nessuno";
+  const holder = relay?.holder ?? "none";
   const activeHarnesses = new Set<string>();
   if (s.sessions.ok) {
     for (const sess of s.sessions.value) {
@@ -204,11 +204,11 @@ function deriveLiveInfo(s: Snapshot): LiveInfo {
   if (claudeExhausted || agLow) activeScenario = "relay";
   else if (reviewCount > 0) activeScenario = "reject";
 
-  const parts: string[] = [`Detentore: ${holder}`];
-  if (inProgressCount > 0) parts.push(`${inProgressCount} in corso`);
-  if (reviewCount > 0) parts.push(`${reviewCount} da rivedere`);
-  if (claudeExhausted) parts.push("Claude in pausa quota");
-  if (agLow) parts.push("Antigravity quota bassa");
+  const parts: string[] = [`Holder: ${holder}`];
+  if (inProgressCount > 0) parts.push(`${inProgressCount} in progress`);
+  if (reviewCount > 0) parts.push(`${reviewCount} to review`);
+  if (claudeExhausted) parts.push("Claude paused (quota)");
+  if (agLow) parts.push("Antigravity quota low");
 
   return {
     holder,
@@ -231,17 +231,17 @@ function tierBadge(t: TierModels): string {
 export function renderFlowView(s: Snapshot): string {
   const live = deriveLiveInfo(s);
   const scenarioLabels: Array<{ id: string; label: string; desc: string }> = [
-    { id: "live", label: "Live", desc: `Stato reale del repository (${live.statusLine})` },
-    { id: "normal", label: "Ciclo Standard", desc: "Flusso ordinario: Pianificazione (frontier) → Coding (standard/veloce) → Revisione (frontier) → Merge." },
-    { id: "relay", label: "Relay & Quota", desc: "Esaurimento quota: agents-relay cede da Claude Code → Antigravity → Copilot (OmniRoute) e ripristina al reset." },
-    { id: "security", label: "Sicurezza & Sandbox", desc: "Regola 3: auth, segreti, crittografia e dati personali bloccati per modelli gratuiti e vincolati a frontier." },
-    { id: "reject", label: "Bocciatura & Escalation", desc: "Regola 4: 1ª bocciatura in revisione = stesso tier con note; ≥2ª bocciatura = escalation al tier superiore." },
+    { id: "live", label: "Live", desc: `Real state of the repository (${live.statusLine})` },
+    { id: "normal", label: "Standard Cycle", desc: "Ordinary flow: Planning (frontier) → Coding (standard/veloce) → Review (frontier) → Merge." },
+    { id: "relay", label: "Relay & Quota", desc: "Quota exhaustion: agents-relay hands over from Claude Code → Antigravity → Copilot (OmniRoute) and restores at reset." },
+    { id: "security", label: "Security & Sandbox", desc: "Rule 3: auth, secrets, cryptography and personal data are blocked for free models and bound to frontier." },
+    { id: "reject", label: "Rejection & Escalation", desc: "Rule 4: 1st rejection in review = same tier with notes; ≥2nd rejection = escalation to the higher tier." },
   ];
 
-  // SVG a 3 fasce orizzontali:
-  // Top: Fasi di Build del Piano (5 nodi)
-  // Center: Bus delle Regole & Relay (scambio di palla, scudo sicurezza, loop escalation)
-  // Bottom: Harness & Modelli (4 schede)
+  // SVG with 3 horizontal bands:
+  // Top: Plan build phases (5 nodes)
+  // Center: Rules & Relay bus (baton handover, security shield, escalation loop)
+  // Bottom: Harnesses & Models (4 cards)
   const svgW = 980;
   const svgH = 470;
 
@@ -281,8 +281,8 @@ export function renderFlowView(s: Snapshot): string {
     const isActive = live.activeHarnesses.has(h.id);
     const isWarn = (h.id === "claude-code" && live.claudeExhausted) || (h.id === "antigravity" && live.agLow);
     const cls = `fl-node fl-harness fl-h-${h.id}${isHolder ? " fl-is-holder" : ""}${isActive ? " fl-is-active" : ""}${isWarn ? " fl-is-warn" : ""}`;
-    const topModel = h.tiers[0].models[0] !== "non disponibile" ? h.tiers[0].models[0] : h.tiers[1].models[0];
-    const badge = isHolder ? "DETENTORE" : isWarn ? "QUOTA BASSA" : h.rank;
+    const topModel = h.tiers[0].models[0] !== "not available" ? h.tiers[0].models[0] : h.tiers[1].models[0];
+    const badge = isHolder ? "HOLDER" : isWarn ? "LOW QUOTA" : h.rank;
     return `<g class="${cls}" data-inspect="harness:${e(h.id)}" tabindex="0" role="button" aria-label="${e(h.name)}">` +
       `<rect x="${cx - 105}" y="${harnessY - 46}" width="210" height="92" rx="14"/>` +
       `<circle class="fl-pulse-dot" cx="${cx - 87}" cy="${harnessY - 26}" r="5"/>` +
@@ -294,45 +294,45 @@ export function renderFlowView(s: Snapshot): string {
       `</g>`;
   }).join("");
 
-  // Connessioni animate tra Fasi, Bus centrale e Harness
+  // Animated connections between Phases, central Bus and Harnesses
   const edgesSvg = [
-    // Flusso orizzontale fasi
+    // Horizontal phase flow
     { id: "p-plan-code", d: `M ${phaseX.plan + 84} ${phaseY} L ${phaseX.code - 84} ${phaseY}`, cls: "fl-edge fl-e-normal fl-e-flow" },
     { id: "p-code-rev", d: `M ${phaseX.code + 84} ${phaseY - 12} Q 490 12 ${phaseX.review - 84} ${phaseY - 12}`, cls: "fl-edge fl-e-normal fl-e-flow" },
     { id: "p-sec-rev", d: `M ${phaseX.security + 84} ${phaseY} L ${phaseX.review - 84} ${phaseY}`, cls: "fl-edge fl-e-security fl-e-flow" },
     { id: "p-rev-merge", d: `M ${phaseX.review + 84} ${phaseY} L ${phaseX.merge - 84} ${phaseY}`, cls: "fl-edge fl-e-normal fl-e-flow" },
-    // Loop bocciatura (Revisione -> Coding)
+    // Rejection loop (Review -> Coding)
     { id: "p-rev-reject", d: `M ${phaseX.review - 30} ${phaseY + 34} Q 490 165 ${phaseX.code + 30} ${phaseY + 34}`, cls: "fl-edge fl-e-reject fl-e-flow" },
-    // Archi verticali Fase <-> Harness
+    // Vertical edges Phase <-> Harness
     { id: "h-claude-plan", d: `M ${harnessX["claude-code"]} ${harnessY - 46} C ${harnessX["claude-code"]} 210, ${phaseX.plan} 190, ${phaseX.plan} ${phaseY + 34}`, cls: "fl-edge fl-e-frontier fl-e-normal fl-e-security fl-e-flow" },
     { id: "h-claude-rev", d: `M ${harnessX["claude-code"] + 30} ${harnessY - 46} C ${harnessX["claude-code"] + 80} 230, ${phaseX.review - 40} 200, ${phaseX.review - 20} ${phaseY + 34}`, cls: "fl-edge fl-e-frontier fl-e-normal fl-e-reject fl-e-flow" },
     { id: "h-ag-code", d: `M ${harnessX.antigravity - 20} ${harnessY - 46} C ${harnessX.antigravity - 40} 220, ${phaseX.code} 210, ${phaseX.code} ${phaseY + 34}`, cls: "fl-edge fl-e-standard fl-e-normal fl-e-relay fl-e-flow" },
     { id: "h-ag-sec", d: `M ${harnessX.antigravity + 20} ${harnessY - 46} C ${harnessX.antigravity + 40} 220, ${phaseX.security - 20} 210, ${phaseX.security - 15} ${phaseY + 34}`, cls: "fl-edge fl-e-frontier fl-e-security fl-e-flow" },
     { id: "h-ag-merge", d: `M ${harnessX.antigravity + 45} ${harnessY - 46} C ${harnessX.antigravity + 140} 250, ${phaseX.merge - 30} 220, ${phaseX.merge} ${phaseY + 34}`, cls: "fl-edge fl-e-frontier fl-e-relay fl-e-flow" },
     { id: "h-cop-code", d: `M ${harnessX.copilot - 25} ${harnessY - 46} C ${harnessX.copilot - 60} 235, ${phaseX.code + 40} 220, ${phaseX.code + 30} ${phaseY + 34}`, cls: "fl-edge fl-e-standard fl-e-normal fl-e-relay fl-e-flow" },
-    // Arco bloccato Copilot -> Sicurezza
+    // Blocked edge Copilot -> Security
     { id: "h-cop-sec-block", d: `M ${harnessX.copilot} ${harnessY - 46} C ${harnessX.copilot - 20} 240, ${phaseX.security + 30} 210, ${phaseX.security + 20} ${phaseY + 34}`, cls: "fl-edge fl-e-blocked fl-e-security" },
-    // Relay orizzontale tra Harness
+    // Horizontal relay between Harnesses
     { id: "r-claude-ag", d: `M ${harnessX["claude-code"] + 105} ${harnessY - 10} Q 255 ${harnessY - 52} ${harnessX.antigravity - 105} ${harnessY - 10}`, cls: "fl-edge fl-e-relay fl-e-flow" },
     { id: "r-ag-claude", d: `M ${harnessX.antigravity - 105} ${harnessY + 14} Q 255 ${harnessY + 52} ${harnessX["claude-code"] + 105} ${harnessY + 14}`, cls: "fl-edge fl-e-relay fl-e-restore fl-e-flow" },
     { id: "r-ag-cop", d: `M ${harnessX.antigravity + 105} ${harnessY} Q 495 ${harnessY - 38} ${harnessX.copilot - 105} ${harnessY}`, cls: "fl-edge fl-e-relay fl-e-flow" },
   ].map((x) => `<path id="${e(x.id)}" class="${e(x.cls)}" d="${e(x.d)}" marker-end="url(#fl-arr)"/>`).join("");
 
-  // Scudo sicurezza centrale + Pillole di regole sul bus centrale
+  // Central security shield + rule pills on the central bus
   const busSvg = `<g class="fl-bus">` +
     `<rect class="fl-bus-bg" x="45" y="188" width="890" height="72" rx="14"/>` +
-    `<text class="fl-bus-title" x="65" y="210">MOTORE DELLE REGOLE (harness-skills + agents-relay)</text>` +
-    `<text class="fl-bus-sub fl-bus-pill-normal" x="65" y="232">Delega: frontier → standard (coding) · Revisione: sempre frontier</text>` +
-    `<text class="fl-bus-sub fl-bus-pill-relay" x="65" y="248">Relay: Claude ⇄ Antigravity (ripristino ≤ 1g attende) · Copilot su S/M todo</text>` +
+    `<text class="fl-bus-title" x="65" y="210">RULES ENGINE (harness-skills + agents-relay)</text>` +
+    `<text class="fl-bus-sub fl-bus-pill-normal" x="65" y="232">Delegation: frontier → standard (coding) · Review: always frontier</text>` +
+    `<text class="fl-bus-sub fl-bus-pill-relay" x="65" y="248">Relay: Claude ⇄ Antigravity (restore ≤ 1d: wait) · Copilot on S/M todo</text>` +
     `<g class="fl-shield" transform="translate(555,224)">` +
     `<rect x="-95" y="-22" width="190" height="44" rx="10"/>` +
-    `<text x="0" y="-3" text-anchor="middle" class="fl-shield-t">SCUDO REGOLA 3</text>` +
-    `<text x="0" y="13" text-anchor="middle" class="fl-shield-s">No segreti / auth su free</text>` +
+    `<text x="0" y="-3" text-anchor="middle" class="fl-shield-t">RULE 3 SHIELD</text>` +
+    `<text x="0" y="13" text-anchor="middle" class="fl-shield-s">No secrets / auth on free</text>` +
     `</g>` +
     `<g class="fl-escalate" transform="translate(795,224)">` +
     `<rect x="-118" y="-22" width="236" height="44" rx="10"/>` +
-    `<text x="0" y="-3" text-anchor="middle" class="fl-esc-t">LOOP REVISIONE (Regola 4)</text>` +
-    `<text x="0" y="13" text-anchor="middle" class="fl-esc-s">1ª bocciatura = stesso tier · ≥2ª = +1 tier</text>` +
+    `<text x="0" y="-3" text-anchor="middle" class="fl-esc-t">REVIEW LOOP (Rule 4)</text>` +
+    `<text x="0" y="13" text-anchor="middle" class="fl-esc-s">1st rejection = same tier · ≥2nd = +1 tier</text>` +
     `</g>` +
     `</g>`;
 
@@ -343,7 +343,7 @@ export function renderFlowView(s: Snapshot): string {
   const cardsHtml = HARNESSES.map((h) => {
     const isHolder = live.holder === h.id || (h.id === "claude-code" && live.holder === "claude");
     return `<article class="fl-card fl-card-${e(h.id)}${isHolder ? " is-holder" : ""}" data-card="harness:${e(h.id)}">` +
-      `<header><h3>${e(h.name)}</h3><span class="tag">${e(isHolder ? "Detentore" : h.rank)}</span></header>` +
+      `<header><h3>${e(h.name)}</h3><span class="tag">${e(isHolder ? "Holder" : h.rank)}</span></header>` +
       `<p class="dim">${e(h.account)} · <code>${e(h.subagent)}</code></p>` +
       `<div class="fl-tiers">${h.tiers.map(tierBadge).join("")}</div>` +
       `<ul class="fl-rules">${h.rules.map((r) => `<li>${e(r)}</li>`).join("")}</ul>` +
@@ -355,34 +355,34 @@ export function renderFlowView(s: Snapshot): string {
     `<header><h3>${e(p.label)}</h3><span class="tag">${e(p.tier)}</span></header>` +
     `<p>${e(p.summary)}</p>` +
     `<p class="dim"><b>Harness:</b> ${e(p.harnesses.join(" · "))}</p>` +
-    `<p class="dim"><b>Regole:</b> ${e(p.ruleRef)}</p>` +
+    `<p class="dim"><b>Rules:</b> ${e(p.ruleRef)}</p>` +
     `</article>`
   ).join("");
 
   return `<div class="flow-root" data-scenario="${e(live.activeScenario)}" data-live-scenario="${e(live.activeScenario)}">` +
     `<div class="fl-toolbar">` +
-      `<div class="fl-sc-group" role="group" aria-label="Scenari di interazione">${scenarioBtns}</div>` +
+      `<div class="fl-sc-group" role="group" aria-label="Interaction scenarios">${scenarioBtns}</div>` +
       `<div class="fl-live-pill" title="${e(live.statusLine)}"><span class="fl-live-dot"></span><span>${e(live.statusLine)}</span></div>` +
     `</div>` +
     `<p class="fl-sc-desc" id="fl-sc-desc">${e(scenarioLabels[0].desc)}</p>` +
-    `<svg class="fl-svg" viewBox="0 0 ${svgW} ${svgH}" role="img" aria-label="Mappa interattiva tra harness, modelli e fasi del piano">` +
+    `<svg class="fl-svg" viewBox="0 0 ${svgW} ${svgH}" role="img" aria-label="Interactive map of harnesses, models and plan phases">` +
       `<defs>` +
         `<marker id="fl-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">` +
           `<path d="M 0 1 L 9 5 L 0 9 z" class="fl-arr-head"/>` +
         `</marker>` +
       `</defs>` +
-      `<title>Interazione tra harness, modelli e fasi del piano secondo harness-skills</title>` +
+      `<title>Interaction between harnesses, models and plan phases according to harness-skills</title>` +
       edgesSvg + busSvg + phaseSvg + harnessSvg +
     `</svg>` +
     `<div class="fl-legend">` +
-      `<span><i class="fl-dot fl-dot-frontier"></i> Frontier (pianificazione, sicurezza, revisione, merge)</span>` +
-      `<span><i class="fl-dot fl-dot-standard"></i> Standard / Veloce (coding e delega)</span>` +
-      `<span><i class="fl-dot fl-dot-relay"></i> Relay / Cambio quota</span>` +
-      `<span><i class="fl-dot fl-dot-reject"></i> Bocciatura &amp; Escalation</span>` +
-      `<span><i class="fl-dot fl-dot-block"></i> Blocco sicurezza sandbox</span>` +
+      `<span><i class="fl-dot fl-dot-frontier"></i> Frontier (planning, security, review, merge)</span>` +
+      `<span><i class="fl-dot fl-dot-standard"></i> Standard / Veloce (coding and delegation)</span>` +
+      `<span><i class="fl-dot fl-dot-relay"></i> Relay / Quota switch</span>` +
+      `<span><i class="fl-dot fl-dot-reject"></i> Rejection &amp; Escalation</span>` +
+      `<span><i class="fl-dot fl-dot-block"></i> Sandbox security block</span>` +
     `</div>` +
-    `<h2>Fasi di build del piano</h2><div class="fl-grid fl-grid-phases">${phasesHtml}</div>` +
-    `<h2>Harness, tier e catena di fallback modelli</h2><div class="fl-grid fl-grid-harnesses">${cardsHtml}</div>` +
+    `<h2>Plan build phases</h2><div class="fl-grid fl-grid-phases">${phasesHtml}</div>` +
+    `<h2>Harnesses, tiers and model fallback chain</h2><div class="fl-grid fl-grid-harnesses">${cardsHtml}</div>` +
   `</div>`;
 }
 

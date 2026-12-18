@@ -4,7 +4,7 @@ export interface QuotaSign {
   until: number;
 }
 
-/** File `<harness>__<modello>` con epoch di fine; restituisce solo i segni ancora futuri. */
+/** File `<harness>__<modello>` with end epoch; returns only the marks still in the future. */
 export function parseQuotaSign(name: string, content: string, nowSec: number): QuotaSign | null {
   const i = name.indexOf("__");
   if (i <= 0) return null;

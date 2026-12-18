@@ -14,19 +14,19 @@ export function computeWaits(s: Snapshot, check: RemoteCheck | null = null): Wai
   if (s.relay.ok && s.relay.value.kind === "ok") {
     const r = s.relay.value.status;
     if (r.claudeExhaustedUntil !== null && r.claudeExhaustedUntil > now) {
-      w.push({ blocking: true, text: `Claude esaurito fino alle ${formatTime(r.claudeExhaustedUntil)} (${formatRelative(r.claudeExhaustedUntil, now)})` });
+      w.push({ blocking: true, text: `Claude exhausted until ${formatTime(r.claudeExhaustedUntil)} (${formatRelative(r.claudeExhaustedUntil, now)})` });
     }
     if (r.yieldRequestedAt !== null) {
-      w.push({ blocking: true, text: `Richiesta di cessione del lavoro ${formatRelative(r.yieldRequestedAt, now)}` });
+      w.push({ blocking: true, text: `Request to hand over the work ${formatRelative(r.yieldRequestedAt, now)}` });
     }
-    if (EVENT_WAIT.test(r.lastEvent)) w.push({ blocking: true, text: `Ultimo evento del relay: ${r.lastEvent}` });
+    if (EVENT_WAIT.test(r.lastEvent)) w.push({ blocking: true, text: `Last relay event: ${r.lastEvent}` });
   }
   if (s.copilotBlocked.ok && s.copilotBlocked.value && now - s.copilotBlocked.value.at < 6 * 3600) {
-    w.push({ blocking: false, text: `Copilot fermo: modello gratuito limitato (429), ultima esecuzione ${formatRelative(s.copilotBlocked.value.at, now)}` });
+    w.push({ blocking: false, text: `Copilot stopped: free model rate-limited (429), last run ${formatRelative(s.copilotBlocked.value.at, now)}` });
   }
   if (s.quotaSigns.ok) {
     for (const q of s.quotaSigns.value) {
-      w.push({ blocking: false, text: `${q.harness} / ${q.model} esaurito fino alle ${formatTime(q.until)} (${formatRelative(q.until, now)})` });
+      w.push({ blocking: false, text: `${q.harness} / ${q.model} exhausted until ${formatTime(q.until)} (${formatRelative(q.until, now)})` });
     }
   }
   if (s.plan.ok) {

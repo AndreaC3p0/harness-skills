@@ -32,7 +32,7 @@ export function parseSession(id: string, text: string): Session {
   };
 }
 
-/** Attiva: heartbeat recente e, se il pid è noto, processo esistente. */
+/** Active: recent heartbeat and, if the pid is known, an existing process. */
 export function isSessionActive(
   s: Session,
   nowSec: number,

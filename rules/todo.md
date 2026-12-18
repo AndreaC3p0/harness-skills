@@ -1,56 +1,56 @@
-# Piani approvati, da implementare (TODO)
+# Approved plans, still to implement (TODO)
 
-Lavori decisi dall'utente ma non ancora attivi: **non sono regole in vigore**. Un agente non
-li applica di sua iniziativa; li propone quando il contesto li rende utili e li realizza solo
-su richiesta, con le regole 14 e 15 per le parti che diventano regole.
+Work decided by the user but not yet active: **these are not rules in force**. An agent does
+not apply them on its own initiative; it proposes them when the context makes them useful and
+implements them only on request, following rules 14 and 15 for the parts that become rules.
 
-## TODO-1 · Sorveglianza delle vulnerabilità: CVE, KEV, OWASP
+## TODO-1 · Vulnerability monitoring: CVE, KEV, OWASP
 
-Approvato come piano dall'utente.
+Approved as a plan by the user.
 
-**Perché.** La regola 3 chiede la scansione di dipendenze e segreti, ma in pratica scatta solo
-in CI o a mano: non c'è una sorveglianza continua, le vulnerabilità sfruttate attivamente non
-hanno priorità e le immagini dei container restano fuori. Nessuna skill pubblica verificata
-copre il bisogno (ricerca su skills.sh del 2026-12-11: skill KEV con meno di 200 installazioni
-e autori non verificati; per OWASP solo liste di controllo, la più credibile
-`microsoft/hve-core@owasp-top-10`).
+**Why.** Rule 3 asks for dependency and secret scanning, but in practice it only runs in CI or
+by hand: there is no continuous monitoring, actively exploited vulnerabilities get no priority,
+and container images are left out. No verified public skill covers the need (skills.sh search
+of 2026-12-11: KEV skills with fewer than 200 installs and unverified authors; for OWASP only
+checklists, the most credible being `microsoft/hve-core@owasp-top-10`).
 
-**Cosa.**
+**What.**
 
-1. Controllo periodico nel progetto (per un servizio locale: timer systemd giornaliero):
-   - CVE delle dipendenze con lo strumento dello stack (es. `pip-audit`, `npm audit`,
-     `osv-scanner`) sui lockfile;
-   - CVE delle immagini dei container con Trivy o Grype, versione fissata;
-   - incrocio con il catalogo CISA KEV (feed JSON pubblico) e con i punteggi EPSS di FIRST:
-     una CVE presente nel KEV è "sfruttata attivamente".
-2. Avvisi solo per le novità, deduplicati: KEV urgente; CVE gravi con correzione disponibile
-   normali; il resto nel riepilogo periodico. Ogni avviso indica pacchetto, versione
-   corretta e dove intervenire.
-3. OWASP (Top 10, Top 10 per applicazioni LLM, ASVS come riferimento): non è un feed ma una
-   lista di controlli. Tabella versionata nel progetto: voce → contromisura → test che la
-   verifica; revisione periodica con modello frontier; regole di sicurezza SAST (es. Semgrep)
-   in CI, con le stesse regole in locale.
-4. Testabilità (regola 6): feed KEV ed EPSS finti nei test, nessuna rete; la rete serve solo
-   al controllo reale.
-5. Parte riusabile tra progetti: una skill in questo repository (procedura di revisione OWASP,
-   incrocio CVE/KEV/EPSS, formato degli avvisi) e un rimando nella regola 3.
+1. Periodic check in the project (for a local service: a daily systemd timer):
+   - dependency CVEs, using the stack's own tool (e.g. `pip-audit`, `npm audit`,
+     `osv-scanner`) on the lockfiles;
+   - container image CVEs with Trivy or Grype, version pinned;
+   - cross-reference with the CISA KEV catalog (public JSON feed) and FIRST's EPSS scores:
+     a CVE listed in KEV is "actively exploited".
+2. Alerts only for new findings, deduplicated: urgent for KEV; normal for severe CVEs with a
+   fix available; everything else in the periodic summary. Each alert states the package, the
+   fixed version and where to act.
+3. OWASP (Top 10, Top 10 for LLM applications, ASVS as reference): not a feed but a checklist
+   of controls. A versioned table in the project: item → countermeasure → test that verifies
+   it; periodic review with a frontier model; SAST security rules (e.g. Semgrep) in CI, with
+   the same rules locally.
+4. Testability (rule 6): fake KEV and EPSS feeds in tests, no network; the network is needed
+   only by the real check.
+5. Reusable part across projects: a skill in this repository (OWASP review procedure,
+   CVE/KEV/EPSS cross-referencing, alert format) and a pointer in rule 3.
 
-**Vincoli.** Tier frontier (sicurezza). Fonti ufficiali (NVD/OSV, CISA, FIRST, OWASP), annotate
-con la data. Nessun dato del progetto inviato ai servizi esterni oltre agli identificativi
-pubblici delle CVE.
+**Constraints.** Frontier tier (security). Official sources (NVD/OSV, CISA, FIRST, OWASP),
+noted with the date. No project data sent to external services beyond the public CVE
+identifiers.
 
-## TODO-2 · Applicazione automatica dell'ottimizzazione dei token (regola 8)
+## TODO-2 · Automatic enforcement of token optimization (rule 8)
 
-Deciso dall'utente; la regola è in vigore, queste parti dell'applicazione nel relay no.
+Decided by the user; the rule is in force, but these parts of its enforcement in the relay are
+not.
 
-1. **Riserva di quota di Claude Code**: `agents-relay` non assegna a Claude Code lavoro di
-   routine se questo porta la quota sotto la riserva (20% settimanale, 15% finestra breve;
-   configurabili); sotto la riserva solo i casi (a), (b), (c) della protezione.
-2. **Conteggio automatico dei fallimenti**: oggi la riga `Fallimenti: <n>` del brief si scrive a mano
-   (le bocciature già contano); il relay deve incrementarla quando una sessione di un altro engine
-   finisce senza commit sul task.
-3. **Esecuzione in parallelo**: il relay lancia i task di Antigravity e di Copilot anche quando la
-   palla è a Claude Code (oggi Antigravity lavora solo con la palla: si ottiene con `agents-relay
+1. **Claude Code quota reserve**: `agents-relay` does not assign routine work to Claude Code if
+   that would take its quota below the reserve (20% weekly, 15% short window; configurable);
+   below the reserve only cases (a), (b), (c) of the protection apply.
+2. **Automatic failure counting**: today the `Fallimenti: <n>` line of the brief is written by
+   hand (rejections already count); the relay must increment it when another engine's session
+   ends without a commit on the task.
+3. **Parallel execution**: the relay launches Antigravity and Copilot tasks even when the ball
+   is at Claude Code (today Antigravity works only with the ball: achieved with `agents-relay
    yield claude-code`).
-4. **Opus via Copilot a pagamento**: oggi Copilot è solo gratuito (OmniRoute) e non prende frontier;
-   se il piano includerà Opus si aggiunge la riga in `rules/models.md`.
+4. **Opus via paid Copilot**: today Copilot is free-only (OmniRoute) and takes no frontier
+   work; if the plan will include Opus, add the row in `rules/models.md`.

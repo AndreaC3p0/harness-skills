@@ -1,14 +1,14 @@
-// Modello della mappa dei task: fasi, effort, livelli di dipendenza, percorso critico.
-// Funzioni pure, nessun import di vscode. Il testo del piano è dato non fidato: qui non si produce HTML.
+// Task map model: phases, effort, dependency levels, critical path.
+// Pure functions, no vscode import. The plan text is untrusted data: no HTML is produced here.
 import { parsePlan, PlanTask, TaskState } from "./plan";
 
 export type Effort = "S" | "M" | "L" | "?";
 export type Kind = "done" | "in-progress" | "review" | "ready" | "blocked";
 
-/** Peso dell'effort per il percorso critico (punti arbitrari ma dichiarati: S=1, M=2, L=4, n/d=2). */
+/** Effort weight for the critical path (arbitrary but declared points: S=1, M=2, L=4, n/a=2). */
 export const EFFORT_WEIGHT: Record<Effort, number> = { S: 1, M: 2, L: 4, "?": 2 };
 export const EFFORTS: Effort[] = ["S", "M", "L", "?"];
-/** Dimensione massima di un blocco della fase dedotta «Estensioni». */
+/** Maximum size of a block of the inferred «Extensions» phase. */
 export const EXT_BLOCK = 25;
 
 export interface PhaseDef { id: string; name: string; from: string; to: string }
@@ -17,11 +17,11 @@ export interface MapTask {
   id: string;
   state: TaskState;
   kind: Kind;
-  /** Dipendenze presenti nel piano (senza duplicati). */
+  /** Dependencies present in the plan (no duplicates). */
   deps: string[];
-  /** Dipendenze citate ma assenti dal piano. */
+  /** Dependencies cited but absent from the plan. */
   missing: string[];
-  /** Dipendenze che chiudono un ciclo: ignorate per livelli e percorso critico. */
+  /** Dependencies that close a cycle: ignored for levels and critical path. */
   cycleDeps: string[];
   tier: string;
   effort: Effort;
@@ -35,7 +35,7 @@ export interface MapTask {
 export interface PhaseInfo {
   id: string;
   name: string;
-  /** Intervallo dichiarato («T001–T003») o descrizione della regola per le fasi dedotte. */
+  /** Declared range («T001–T003») or description of the rule for inferred phases. */
   range: string;
   derived: boolean;
   total: number;
@@ -57,13 +57,13 @@ export interface TaskMapModel {
   duplicates: string[];
 }
 
-/** Legge `Effort: S|M|L` dalla descrizione (anche `**Effort: M**` o `**Effort**: M`); null se assente o con valore diverso. */
+/** Legge `Effort: S|M|L` from the description (also `**Effort: M**` or `**Effort**: M`); null if absent or with a different value. */
 export function parseEffort(description: string): Effort | null {
   const m = /effort\**\s*:\s*\**\s*([SML])(?![A-Za-z0-9_À-ɏ])/i.exec(description);
   return m ? (m[1].toUpperCase() as Effort) : null;
 }
 
-/** Effort dedotto dal tier: veloce→S, standard→M, frontier→L, altro→n/d. */
+/** Effort inferred from the tier: veloce→S, standard→M, frontier→L, other→n/a. */
 export function deduceEffort(tier: string): Effort {
   const t = tier.trim().toLowerCase();
   return t === "veloce" ? "S" : t === "standard" ? "M" : t === "frontier" ? "L" : "?";
@@ -77,7 +77,7 @@ function idKey(id: string): Key | null {
 function cmpKey(a: Key, b: Key): number {
   return a.n - b.n || (a.s < b.s ? -1 : a.s > b.s ? 1 : 0);
 }
-/** Ordine naturale degli id: per numero, poi suffisso (T144 < T144a), poi i non numerici per testo. */
+/** Natural order of ids: by number, then suffix (T144 < T144a), then non-numeric ones by text. */
 export function cmpIds(a: string, b: string): number {
   const ka = idKey(a), kb = idKey(b);
   if (ka && kb) return cmpKey(ka, kb) || (a < b ? -1 : a > b ? 1 : 0);
@@ -86,7 +86,7 @@ export function cmpIds(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** Voci della sezione «## Fasi»: `**F0 Fondamenta** (T001–T003)`. Vuoto se la sezione manca o non ha voci valide. */
+/** Entries of the «## Fasi» section: `**F0 Fondamenta** (T001–T003)`. Empty if the section is missing or has no valid entries. */
 export function parsePhases(text: string): PhaseDef[] {
   const lines = text.split(/\r?\n/);
   const start = lines.findIndex((l) => /^##\s+Fasi\b/i.test(l.trim()));
@@ -112,19 +112,19 @@ function inRange(id: string, d: PhaseDef): boolean {
   const k = idKey(id), kf = idKey(d.from), kt = idKey(d.to);
   if (!k || !kf || !kt) return false;
   if (cmpKey(k, kf) < 0) return false;
-  // Un estremo senza suffisso include anche le varianti (T003 include T003b).
+  // An endpoint without a suffix also includes the variants (T003 includes T003b).
   return kt.s === "" ? k.n <= kt.n : cmpKey(k, kt) <= 0;
 }
 
 export interface Levels {
   level: Map<string, number>;
-  /** Archi `dipendenza>task` che chiudono un ciclo. */
+  /** `dependency>task` edges that close a cycle. */
   cycleEdges: Set<string>;
-  /** Ordine topologico (con i cicli spezzati). */
+  /** Topological order (with cycles broken). */
   order: string[];
 }
 
-/** Livelli per profondità di dipendenza (Kahn). I cicli si spezzano sul primo task rimasto: nessun errore, archi segnalati. */
+/** Levels by dependency depth (Kahn). Cycles are broken at the first remaining task: no error, edges reported. */
 export function levelize(ids: string[], deps: Map<string, string[]>): Levels {
   const present = new Set(ids);
   const indeg = new Map<string, number>();
@@ -169,12 +169,12 @@ export function levelize(ids: string[], deps: Map<string, string[]>): Levels {
     }
     while (scan < ids.length && done.has(ids[scan])) scan++;
     if (scan >= ids.length) break;
-    finish(ids[scan]); // ciclo: si forza il primo task rimasto
+    finish(ids[scan]); // cycle: the first remaining task is forced
   }
   return { level, cycleEdges, order };
 }
 
-/** Percorso di peso massimo tra i task non completati (solo dipendenze non cicliche). */
+/** Maximum-weight path among the uncompleted tasks (non-cyclic dependencies only). */
 export function criticalPath(tasks: MapTask[], lv: Levels): { path: string[]; weight: number } {
   const open = new Map(tasks.filter((t) => t.kind !== "done").map((t) => [t.id, t]));
   const dp = new Map<string, number>();
@@ -201,7 +201,7 @@ export function criticalPath(tasks: MapTask[], lv: Levels): { path: string[]; we
 
 function emptyRem(): Record<Effort, number> { return { S: 0, M: 0, L: 0, "?": 0 }; }
 
-/** Costruisce il modello dal testo di PLAN.md. */
+/** Builds the model from the text of PLAN.md. */
 export function buildTaskMap(planText: string): TaskMapModel {
   const parsed = parsePlan(planText);
   const defs = parsePhases(planText);
@@ -220,14 +220,14 @@ export function buildTaskMap(planText: string): TaskMapModel {
   const ids = base.map((t) => t.id);
   const lv = levelize(ids, deps);
 
-  // Fasi: intervalli dichiarati, poi «Estensioni» dedotta a blocchi di EXT_BLOCK; senza sezione tutto in «Piano».
+  // Phases: declared ranges, then «Extensions» inferred in blocks of EXT_BLOCK; without a section everything goes in «Plan».
   const phaseOf = new Map<string, string>();
   const phases: PhaseInfo[] = [];
   const mk = (id: string, name: string, range: string, derived: boolean): PhaseInfo => ({
     id, name, range, derived, total: 0, done: 0, active: 0, remaining: emptyRem(), remainingWeight: 0, status: "vuota",
   });
   if (defs.length === 0) {
-    phases.push(mk("P", "Piano", "nessuna sezione «Fasi»: tutti i task in un'unica fase", true));
+    phases.push(mk("P", "Plan", "no «Fasi» section: all tasks in a single phase", true));
     for (const id of ids) phaseOf.set(id, "P");
   } else {
     for (const d of defs) phases.push(mk(d.id, d.name, `${d.from}–${d.to}`, false));
@@ -241,8 +241,8 @@ export function buildTaskMap(planText: string): TaskMapModel {
     for (let b = 0; b < blocks; b++) {
       const chunk = rest.slice(b * EXT_BLOCK, (b + 1) * EXT_BLOCK);
       const pid = `X${b + 1}`;
-      phases.push(mk(pid, blocks === 1 ? "Estensioni" : `Estensioni ${b + 1}`,
-        `fuori dalle fasi dichiarate, blocco di ${EXT_BLOCK} task per numero d'ordine: ${chunk[0]}–${chunk[chunk.length - 1]}`, true));
+      phases.push(mk(pid, blocks === 1 ? "Extensions" : `Extensions ${b + 1}`,
+        `outside the declared phases, block of ${EXT_BLOCK} tasks by order number: ${chunk[0]}–${chunk[chunk.length - 1]}`, true));
       for (const id of chunk) phaseOf.set(id, pid);
     }
   }

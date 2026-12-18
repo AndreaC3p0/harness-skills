@@ -1,5 +1,5 @@
-// Rendering SVG della mappa degli agenti: layout deterministico a colonne, nessuna risorsa esterna.
-// Ogni testo preso dai file passa da escapeHtml; i colori vengono dal tema (variabili --vscode-*).
+// SVG rendering of the agent map: deterministic column layout, no external resources.
+// Every text taken from files goes through escapeHtml; colors come from the theme (--vscode-* variables).
 import type { Snapshot } from "./collect";
 import { AgentMap, buildMap, formatDuration, MapEdge, MapNode } from "./map";
 import { disjointParallelBatch, parallelReady } from "./plan";
@@ -13,13 +13,13 @@ const HEADS = ["Engine", "Sessioni e processi", "Task"];
 const HEADS_COMPACT = ["Engine", "Sessioni", "Task"];
 
 const STATE_TEXT: Record<string, string> = {
-  ok: "ok", low: "basso", exhausted: "esaurito", unknown: "n/d", active: "attivo",
-  working: "in corso", review: "in revisione", stalled: "fermo", waiting: "in attesa", stopped: "interrotto",
+  ok: "ok", low: "low", exhausted: "exhausted", unknown: "n/a", active: "active",
+  working: "in progress", review: "in review", stalled: "stalled", waiting: "waiting", stopped: "stopped",
 };
 
 export interface Placed { node: MapNode; x: number; y: number }
 
-/** Posizioni dei nodi: colonne fisse, righe nell'ordine del grafo. */
+/** Node positions: fixed columns, rows in graph order. */
 export function layout(map: AgentMap, compact: boolean): { placed: Map<string, Placed>; width: number; height: number; dim: Dim } {
   const d = compact ? COMPACT : FULL;
   const rows = [0, 0, 0];
@@ -68,33 +68,33 @@ function edgeSvg(ed: MapEdge, placed: Map<string, Placed>, d: Dim): string {
   return `<path class="edge ${ed.kind}${ed.inferred ? " inferred" : ""}" d="M${x1} ${y1}C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}"/>`;
 }
 
-/** Descrizione testuale equivalente: un elemento per nodo, con i collegamenti in ingresso. */
+/** Equivalent textual description: one item per node, with incoming links. */
 export function mapSummary(map: AgentMap): string {
   const eng = map.nodes.filter((n) => n.kind === "engine").length;
   const mid = map.nodes.filter((n) => n.col === 1).length;
   const tasks = map.nodes.filter((n) => n.kind === "task").length;
-  return `Mappa degli agenti: ${eng} engine, ${mid} tra sessioni e processi attivi, ${tasks} task in corso o in revisione` +
+  return `Agent map: ${eng} engines, ${mid} active sessions and processes, ${tasks} tasks in progress or in review` +
     (map.stalled ? `, ${map.stalled} fermi` : "");
 }
 
 function listItem(n: MapNode, map: AgentMap, byId: Map<string, MapNode>, now: number, hasBrief: boolean): string {
   const from = map.edges.filter((x) => x.to === n.id).map((x) => byId.get(x.from)?.label).filter(Boolean);
   const dur = n.since !== null && n.since <= now ? `, da ${formatDuration(now - n.since)}` : "";
-  const text = `${n.label}: ${STATE_TEXT[n.state] ?? n.state}${n.holder ? ", detentore del relay" : ""}${n.sub ? `, ${n.sub}` : ""}${dur}` +
+  const text = `${n.label}: ${STATE_TEXT[n.state] ?? n.state}${n.holder ? ", relay holder" : ""}${n.sub ? `, ${n.sub}` : ""}${dur}` +
     (from.length ? `; collegato a ${from.join(", ")}` : "");
   const startBtn = canStartNode(n)
-    ? ` <button class="ic" data-cmd="startTask" data-task="${e(n.taskId!)}" title="Avvia il task">&#9654;</button>` : "";
+    ? ` <button class="ic" data-cmd="startTask" data-task="${e(n.taskId!)}" title="Start the task">&#9654;</button>` : "";
   const btn = n.taskId && isValidTaskId(n.taskId) && hasBrief
-    ? ` <button class="ic" data-cmd="openTask" data-task="${e(n.taskId)}" title="Brief, log e azioni del task">&#128196;</button>` : "";
+    ? ` <button class="ic" data-cmd="openTask" data-task="${e(n.taskId)}" title="Task brief, logs and actions">&#128196;</button>` : "";
   return `<li class="st-${e(n.state)}">${e(text)}${startBtn}${btn}</li>`;
 }
 
-/** Il nodo task è cliccabile se c'è un brief o almeno un log di sessione. */
+/** The task node is clickable if there is a brief or at least one session log. */
 export function hasTaskData(s: Snapshot, task: string): boolean {
   return s.briefs?.[task] !== undefined || (s.logs?.[task] ?? 0) > 0;
 }
 
-/** Mappa completa: SVG più elenco testuale equivalente (se non compatta). */
+/** Full map: SVG plus equivalent text list (if not compact). */
 export function renderMap(s: Snapshot, compact: boolean): string {
   const map = buildMap(s);
   const { placed, width, height, dim } = layout(map, compact);
@@ -106,7 +106,7 @@ export function renderMap(s: Snapshot, compact: boolean): string {
     `</svg>`;
   if (compact) return svg;
   const byId = new Map(map.nodes.map((n) => [n.id, n]));
-  const legend = `<p class="dim">Linea animata: lavoro in corso. Linea ferma: revisione o nessun task. Linea puntinata: collegamento dedotto dal piano. Linea tratteggiata ferma: task in coda, assegnato dal relay all'engine. Bordo rosso tratteggiato: task fermo.</p>`;
+  const legend = `<p class="dim">Animated line: work in progress. Still line: review or no task. Dotted line: link inferred from the plan. Still dashed line: queued task, assigned by the relay to the engine. Red dashed border: stalled task.</p>`;
   const list = `<h2>Elenco testuale</h2><ul class="maplist">${map.nodes.map((n) => listItem(n, map, byId, s.now, !!n.taskId && hasTaskData(s, n.taskId))).join("")}</ul>`;
   let readyHtml = "";
   if (s.plan.ok) {
@@ -122,10 +122,10 @@ export function renderMap(s: Snapshot, compact: boolean): string {
         readyInfo.map(({ task, conflictsWith, parallelizable }) => {
           const badge = parallelizable
             ? ` <span class="tag">parallelo</span>`
-            : ` <span class="tag warnt" title="Conflitto di file con ${e(conflictsWith.join(", "))}">conflitto: ${e(conflictsWith.join(", "))}</span>`;
-          const play = ` <button class="ic" data-cmd="startTask" data-task="${e(task.id)}" title="Avvia il task">&#9654;</button>`;
+            : ` <span class="tag warnt" title="File conflict with ${e(conflictsWith.join(", "))}">conflict: ${e(conflictsWith.join(", "))}</span>`;
+          const play = ` <button class="ic" data-cmd="startTask" data-task="${e(task.id)}" title="Start the task">&#9654;</button>`;
           const openBtn = hasTaskData(s, task.id)
-            ? ` <button class="ic" data-cmd="openTask" data-task="${e(task.id)}" title="Brief, log e azioni del task">&#128196;</button>` : "";
+            ? ` <button class="ic" data-cmd="openTask" data-task="${e(task.id)}" title="Task brief, logs and actions">&#128196;</button>` : "";
           return `<li><strong>${e(task.id)}</strong> <span class="dim">${e(task.tier)}</span>${badge}${play}${openBtn} <span class="dim">${e(truncate(task.description, 120))}</span></li>`;
         }).join("") + `</ul>`;
     }
