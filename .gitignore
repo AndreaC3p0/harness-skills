@@ -1,0 +1,27 @@
+# --- Segreti e credenziali ---------------------------------------------------
+*.key
+*.p12
+*.pem
+.env
+.env.*
+credentials*.json
+secrets/
+# negazioni sempre in fondo alla sezione: in .gitignore vince l'ultima regola
+!.env.example
+
+# --- Harness di sviluppo (configurazioni locali) ------------------------------
+.claude/settings.local.json
+.worktrees/
+
+# --- Cache --------------------------------------------------------------------
+__pycache__/
+
+# --- Log e file temporanei ----------------------------------------------------
+*.log
+*.tmp
+tmp/
+
+# --- Estensione VS Code (build) ------------------------------------------------
+*.vsix
+vscode/harness-relay/node_modules/
+vscode/harness-relay/out/

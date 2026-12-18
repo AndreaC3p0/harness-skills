@@ -1,0 +1,847 @@
+#!/usr/bin/env bash
+# agents-coord: coordinamento tra harness che lavorano sullo stesso repository git,
+# sulla stessa macchina. Registro e lock stanno in $(git rev-parse --git-common-dir)/agents,
+# condivisi da tutti i worktree e non versionati.
+#
+# Ogni modifica dello stato avviene sotto flock(1) su agents/.lock. Non si usa mkdir
+# come lock: nei sandbox degli harness mkdir concorrenti possono riuscire entrambi.
+set -euo pipefail
+
+SELF=$(readlink -f "${BASH_SOURCE[0]}")
+ROOT=$(cd "$(dirname "$SELF")/.." && pwd)
+TTL=${AGENTS_TTL:-1800}
+# Tabella dei modelli: personale (piano e quote di chi lavora), fuori dal repository. Precedenza:
+# AGENTS_MODELS_FILE, poi ${XDG_CONFIG_HOME:-~/.config}/harness-skills/models.md, poi il modello del repository.
+MODELS_FILE=${AGENTS_MODELS_FILE:-}
+if [[ -z $MODELS_FILE ]]; then
+	MODELS_FILE=${XDG_CONFIG_HOME:-$HOME/.config}/harness-skills/models.md
+	[[ -f $MODELS_FILE ]] || MODELS_FILE=$ROOT/rules/models.md
+fi
+QUOTA_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/harness-skills/quota
+TIERS=(frontier standard veloce)
+
+die() { printf 'agents-coord: %s\n' "$*" >&2; exit 2; }
+now() { date +%s; }
+
+usage() {
+	cat <<'EOF'
+Uso: agents-coord <comando> [argomenti]
+
+Sessione
+  register <harness> [--model M] [--pid P]  registra l'harness, stampa l'id di sessione
+  heartbeat <id>                            segnala che la sessione è attiva
+  unregister <id>                           rilascia i lock e rimuove la sessione
+
+Task
+  next <id> [--plan FILE]   prende il primo task disponibile del piano e stampa
+                            "<task> <tier> <modello>" (modello di esecuzione da
+                            rules/models.md per l'harness della sessione, tenendo conto
+                            della delega di esecuzione; "-" se non determinabile)
+  claim [--remote] <id> <task>
+                            prende un task specifico; --remote anche sul remote
+                            (refs/claims/<task>), per i progetti condivisi
+  release <id> <task>       rilascia un task
+
+Merge
+  merge-lock <id>           acquisisce il lock di merge sul branch principale
+  merge-unlock <id>         lo rilascia
+  can-merge <branch> [base] stampa "diretto" (exit 0) o "pull-request" (exit 1)
+
+Modelli (regola 4)
+  exec-tier <harness> <tier>
+                            stampa il tier con cui l'harness esegue i task del tier
+                            dato (delega decisa dall'utente in rules/models.md)
+  model <harness> <tier> [--allow-downgrade]
+                            stampa il modello da usare: il primo del tier con quota
+                            disponibile; senza modelli disponibili exit 1, oppure con
+                            --allow-downgrade scende al tier inferiore
+  quota-exhausted <harness> <modello> [--until QUANDO]
+                            segna la quota del modello come esaurita (default: 1 ora;
+                            QUANDO è un epoch o una data accettata da date -d)
+  quota-reset <harness> <modello>
+                            annulla il segno di quota esaurita
+
+Altro
+  status                    sessioni, task assegnati, lock di merge
+  gc                        rimuove sessioni scadute e i loro lock
+  init                      crea .agents/PLAN.md, .agents/HANDOFF.md, .gitignore se mancano
+                            e installa l'hook pre-commit che protegge il branch principale
+  guard-commit              controllo dell'hook pre-commit: sul branch principale rifiuta
+                            commit fuori da .agents/ se nessuna sessione attiva tiene il
+                            lock di merge (deroga per l'utente: AGENTS_COORD_ALLOW_MAIN=1)
+  doctor [--harness H [--harness-version V]]
+                            controlla regole, righe modelli di H (anche rispetto alla
+                            versione V), quote esaurite, strumenti, identità git e
+                            harness attivi
+
+Variabili: AGENTS_TTL (secondi senza heartbeat prima della scadenza, default 1800),
+AGENTS_MODELS_FILE (tabella dei modelli, default ~/.config/harness-skills/models.md, poi rules/models.md),
+AGENTS_COORD_ALLOW_MAIN=1 (commit manuale dell'utente sul branch principale).
+EOF
+}
+
+valid_name() { [[ ${1:-} =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]; }
+single_line() { [[ ${1:-} != *$'\n'* && ${1:-} != *'='* ]]; }
+
+state_dir() {
+	local d
+	d=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) ||
+		die "non sei in un repository git"
+	printf '%s/agents' "$d"
+}
+
+S=""
+init_state() {
+	S=$(state_dir)
+	mkdir -p "$S/sessions" "$S/locks"
+}
+
+# Sezione critica fino all'uscita del processo (il descrittore 9 resta aperto).
+lock_state() {
+	command -v flock >/dev/null || die "flock non disponibile (util-linux)"
+	exec 9>>"$S/.lock"
+	flock -x -w "${AGENTS_LOCK_WAIT:-30}" 9 || die "timeout in attesa del lock di stato"
+}
+
+get() { sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n1; }
+
+# Scrittura atomica: file temporaneo nella stessa cartella, poi rename.
+write_atomic() {
+	local dest=$1 tmp
+	tmp=$(mktemp "$(dirname "$dest")/.tmp.XXXXXX")
+	cat >"$tmp"
+	mv -f "$tmp" "$dest"
+}
+
+session_file() { printf '%s/sessions/%s' "$S" "$1"; }
+
+require_session() {
+	valid_name "${1:-}" || die "id di sessione non valido: ${1:-}"
+	[[ -f $(session_file "$1") ]] || die "sessione sconosciuta: $1 (esegui register)"
+}
+
+is_alive() {
+	local f hb pid
+	f=$(session_file "$1")
+	[[ -f $f ]] || return 1
+	hb=$(get "$f" heartbeat)
+	[[ $hb =~ ^[0-9]+$ ]] || return 1
+	(($(now) - hb <= TTL)) || return 1
+	pid=$(get "$f" pid)
+	if [[ $pid =~ ^[0-9]+$ ]]; then
+		kill -0 "$pid" 2>/dev/null || return 1
+	fi
+	return 0
+}
+
+touch_heartbeat() {
+	local f
+	f=$(session_file "$1")
+	sed "s/^heartbeat=.*/heartbeat=$(now)/" "$f" | write_atomic "$f"
+}
+
+# acquire_lock <file> <id>: 0 se acquisito (o già nostro), 1 se occupato.
+# Va chiamata dopo lock_state.
+acquire_lock() {
+	local file=$1 id=$2 owner=""
+	if [[ -f $file ]]; then
+		owner=$(cat "$file")
+		[[ $owner == "$id" ]] && return 0
+		is_alive "$owner" && return 1
+		printf 'agents-coord: lock %s di %s scaduto, ripreso\n' "$(basename "$file")" "$owner" >&2
+	fi
+	printf '%s\n' "$id" | write_atomic "$file"
+}
+
+release_lock() {
+	local file=$1 id=$2 owner
+	[[ -f $file ]] || return 0
+	owner=$(cat "$file")
+	[[ $owner == "$id" ]] || die "il lock $(basename "$file") appartiene a $owner, non a $id"
+	rm -f "$file"
+}
+
+lock_owner() { cat "$1" 2>/dev/null || true; }
+
+main_worktree() {
+	git worktree list --porcelain | sed -n '1s/^worktree //p'
+}
+
+main_branch() {
+	git worktree list --porcelain | awk '/^branch /{sub("refs/heads/","",$2); print $2; exit}'
+}
+
+# File di coordinamento che chi coordina può modificare nel checkout principale.
+COORD_PATHS_RE='^\.agents/(PLAN|HANDOFF)\.md$'
+HOOK_MARK='# agents-coord:guard'
+
+# Modifiche non committate nel checkout principale, esclusi i file di coordinamento:
+# una riga "XY percorso" per file, come git status --porcelain.
+foreign_changes() {
+	local main line path
+	main=$(main_worktree)
+	[[ -n $main && -d $main ]] || return 0
+	git -C "$main" status --porcelain=v1 --untracked-files=all 2>/dev/null |
+		while IFS= read -r line; do
+			path=${line:3}
+			path=${path##* -> }
+			[[ $path =~ $COORD_PATHS_RE ]] && continue
+			printf '%s\n' "$line"
+		done
+}
+
+# Task "in-progress" nel piano del checkout principale senza una sessione attiva:
+# "<task><TAB>mai-preso" (nessun lock: harness non registrato) o "<task><TAB>scaduto".
+# Va chiamata dopo init_state.
+orphan_tasks() {
+	local plan tid st deps tier owner
+	plan="$(main_worktree)/.agents/PLAN.md"
+	[[ -f $plan ]] || return 0
+	while IFS=$'\t' read -r tid st deps tier; do
+		[[ $st == in-progress ]] || continue
+		owner=$(lock_owner "$S/locks/$tid")
+		if [[ -z $owner ]]; then
+			printf '%s\tmai-preso\n' "$tid"
+		elif ! is_alive "$owner"; then
+			printf '%s\tscaduto\n' "$tid"
+		fi
+	done < <(plan_rows "$plan")
+}
+
+hook_path() { git rev-parse --path-format=absolute --git-path hooks/pre-commit; }
+
+# Stato dell'hook pre-commit: installato, assente, estraneo o hookspath.
+hook_state() {
+	local f
+	if [[ -n $(git config --get core.hooksPath || true) ]]; then
+		echo hookspath
+		return
+	fi
+	f=$(hook_path)
+	if [[ ! -e $f ]]; then
+		echo assente
+	elif grep -qF "$HOOK_MARK" "$f"; then
+		echo installato
+	else
+		echo estraneo
+	fi
+}
+
+install_hook() {
+	local f
+	case $(hook_state) in
+	installato) echo "hook pre-commit: già installato" ;;
+	hookspath) echo "hook pre-commit: core.hooksPath impostato, non installato: aggiungi 'agents-coord guard-commit' al tuo hook" ;;
+	estraneo) echo "hook pre-commit: esiste un hook non gestito, non modificato: aggiungi 'agents-coord guard-commit'" ;;
+	assente)
+		f=$(hook_path)
+		mkdir -p "$(dirname "$f")"
+		cat >"$f" <<EOF
+#!/usr/bin/env bash
+$HOOK_MARK (harness-skills): niente commit sul branch principale fuori dal lock di merge.
+if command -v agents-coord >/dev/null 2>&1; then exec agents-coord guard-commit; fi
+echo "agents-coord non trovato: controllo del branch principale saltato" >&2
+EOF
+		chmod +x "$f"
+		echo "hook pre-commit: installato"
+		;;
+	esac
+}
+
+cmd_register() {
+	local harness=${1:-} model=- pid=- id f
+	valid_name "$harness" || die "nome harness non valido: '$harness'"
+	shift
+	while (($#)); do
+		case $1 in
+		--model) model=${2:?manca il valore di --model}; shift 2 ;;
+		--pid) pid=${2:?manca il valore di --pid}; shift 2 ;;
+		*) die "opzione sconosciuta: $1" ;;
+		esac
+	done
+	single_line "$model" || die "modello non valido"
+	[[ $pid == - || $pid =~ ^[0-9]+$ ]] || die "pid non valido: $pid"
+	init_state
+	id="$harness-$(now)-$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"
+	f=$(session_file "$id")
+	{
+		printf 'harness=%s\nmodel=%s\npid=%s\n' "$harness" "$model" "$pid"
+		printf 'branch=%s\n' "$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo -)"
+		printf 'worktree=%s\n' "$(git rev-parse --show-toplevel 2>/dev/null || echo -)"
+		printf 'started=%s\nheartbeat=%s\n' "$(now)" "$(now)"
+	} | write_atomic "$f"
+	printf '%s\n' "$id"
+}
+
+cmd_heartbeat() {
+	init_state
+	require_session "${1:-}"
+	touch_heartbeat "$1"
+}
+
+cmd_unregister() {
+	local id=${1:-} l
+	init_state
+	require_session "$id"
+	lock_state
+	for l in "$S"/locks/* "$S/merge.lock"; do
+		[[ -f $l ]] || continue
+		[[ $(lock_owner "$l") == "$id" ]] && rm -f "$l"
+	done
+	rm -f "$(session_file "$id")"
+}
+
+# Progetti condivisi (2.7.0): presa del task sul remote con una ref dedicata,
+# creata solo se assente (--force-with-lease con valore atteso vuoto), mai sovrascritta.
+remote_name() { printf '%s' "${AGENTS_COORD_REMOTE:-origin}"; }
+
+remote_claim() {
+	local id=$1 task=$2 remote sha
+	remote=$(remote_name)
+	sha=$(git commit-tree "$(git hash-object -t tree /dev/null)" \
+		-m "claim $task da $(git config user.name) ($id)") || return 1
+	if git push -q --force-with-lease="refs/claims/$task:" "$remote" \
+		"$sha:refs/claims/$task" 2>/dev/null; then
+		mkdir -p "$S/claims"
+		printf '%s\n' "$sha" >"$S/claims/$task"
+		return 0
+	fi
+	printf 'agents-coord: task %s già preso sul remote %s (refs/claims/%s)\n' "$task" "$remote" "$task" >&2
+	return 1
+}
+
+remote_release() {
+	local task=$1 remote sha
+	remote=$(remote_name)
+	[ -f "$S/claims/$task" ] || return 0
+	sha=$(cat "$S/claims/$task")
+	# cancella solo la propria ref: se sul remote c'è altro, il lease fallisce
+	git push -q --force-with-lease="refs/claims/$task:$sha" "$remote" ":refs/claims/$task" 2>/dev/null \
+		|| printf 'agents-coord: refs/claims/%s sul remote non è più la nostra: non cancellata\n' "$task" >&2
+	rm -f "$S/claims/$task"
+}
+
+cmd_claim() {
+	local remote=0
+	[ "${1:-}" = "--remote" ] && { remote=1; shift; }
+	local id=${1:-} task=${2:-} owner
+	init_state
+	require_session "$id"
+	valid_name "$task" || die "id di task non valido: '$task'"
+	lock_state
+	touch_heartbeat "$id"
+	if acquire_lock "$S/locks/$task" "$id"; then
+		if [ "$remote" = 1 ] && [ ! -f "$S/claims/$task" ] && ! remote_claim "$id" "$task"; then
+			release_lock "$S/locks/$task" "$id"
+			return 1
+		fi
+		printf '%s\n' "$task"
+		return 0
+	fi
+	owner=$(lock_owner "$S/locks/$task")
+	printf 'agents-coord: task %s già preso da %s\n' "$task" "$owner" >&2
+	return 1
+}
+
+cmd_release() {
+	local id=${1:-} task=${2:-}
+	init_state
+	require_session "$id"
+	valid_name "$task" || die "id di task non valido: '$task'"
+	lock_state
+	touch_heartbeat "$id"
+	release_lock "$S/locks/$task" "$id"
+	remote_release "$task"
+}
+
+# Righe del piano come "id<TAB>stato<TAB>dipendenze<TAB>tier", nell'ordine del file.
+# La colonna Tier è cercata per nome nell'intestazione; se manca il tier è "-".
+plan_rows() {
+	awk -F'|' '
+		function trim(s) { gsub(/^[ \t`]+|[ \t`]+$/, "", s); return s }
+		NF >= 4 && trim($2) == "ID" {
+			tc = 0
+			for (i = 2; i < NF; i++) if (tolower(trim($i)) == "tier") tc = i
+			next
+		}
+		NF >= 4 {
+			id = trim($2); st = tolower(trim($3)); dep = trim($4)
+			tier = tc ? tolower(trim($tc)) : "-"
+			if (tier == "") tier = "-"
+			if (id ~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/) print id "\t" st "\t" dep "\t" tier
+		}' "$1"
+}
+
+cmd_next() {
+	local id=${1:-} plan="" tid st deps tier d ok harness model
+	shift || true
+	while (($#)); do
+		case $1 in
+		--plan) plan=${2:?manca il valore di --plan}; shift 2 ;;
+		*) die "opzione sconosciuta: $1" ;;
+		esac
+	done
+	init_state
+	require_session "$id"
+	[[ -n $plan ]] || plan="$(main_worktree)/.agents/PLAN.md"
+	[[ -f $plan ]] || die "piano non trovato: $plan (esegui init)"
+	lock_state
+	touch_heartbeat "$id"
+
+	declare -A status=()
+	while IFS=$'\t' read -r tid st deps tier; do
+		status[$tid]=$st
+	done < <(plan_rows "$plan")
+
+	harness=$(get "$(session_file "$id")" harness)
+	while IFS=$'\t' read -r tid st deps tier; do
+		[[ $st == todo ]] || continue
+		ok=1
+		if [[ -n $deps && $deps != - ]]; then
+			for d in ${deps//,/ }; do
+				[[ ${status[$d]:-} == "done" ]] || { ok=0; break; }
+			done
+		fi
+		((ok)) || continue
+		if acquire_lock "$S/locks/$tid" "$id"; then
+			model=-
+			if [[ $tier == frontier || $tier == standard || $tier == veloce ]]; then
+				local etier
+				etier=$(exec_tier "$harness" "$tier")
+				if [[ $etier != "$tier" ]]; then
+					printf 'agents-coord: %s è di tier %s, eseguito con tier %s per delega dell'\''utente; revisione con tier frontier (regola 4)\n' \
+						"$tid" "$tier" "$etier" >&2
+				fi
+				model=$( (cmd_model "$harness" "$etier") || true)
+				[[ -n $model ]] || model=-
+			else
+				printf 'agents-coord: tier mancante o non valido per %s nel piano: va deciso in pianificazione (regola 9)\n' "$tid" >&2
+				tier=-
+			fi
+			printf '%s %s %s\n' "$tid" "$tier" "$model"
+			return 0
+		fi
+	done < <(plan_rows "$plan")
+	printf 'agents-coord: nessun task disponibile in %s\n' "$plan" >&2
+	return 1
+}
+
+cmd_merge_lock() {
+	local id=${1:-} changes
+	init_state
+	require_session "$id"
+	lock_state
+	touch_heartbeat "$id"
+	if [[ $(lock_owner "$S/merge.lock") != "$id" ]]; then
+		changes=$(foreign_changes)
+		if [[ -n $changes ]]; then
+			printf 'agents-coord: il checkout principale %s ha modifiche non committate fuori da .agents/:\n' "$(main_worktree)" >&2
+			head -n 10 <<<"$changes" | sed 's/^/  /' >&2
+			printf 'agents-coord: possono essere di un harness non registrato: non toccarle e chiedi all'\''utente (regola 8)\n' >&2
+			return 1
+		fi
+	fi
+	if acquire_lock "$S/merge.lock" "$id"; then
+		return 0
+	fi
+	printf 'agents-coord: merge in corso da parte di %s\n' "$(lock_owner "$S/merge.lock")" >&2
+	return 1
+}
+
+cmd_merge_unlock() {
+	local id=${1:-}
+	init_state
+	require_session "$id"
+	lock_state
+	release_lock "$S/merge.lock" "$id"
+}
+
+cmd_can_merge() {
+	local branch=${1:-} base=${2:-} email authors other trailers bad
+	[[ -n $branch ]] || die "uso: can-merge <branch> [base]"
+	git rev-parse --verify --quiet "$branch^{commit}" >/dev/null || die "branch sconosciuto: $branch"
+	[[ -n $base ]] || base=$(main_branch)
+	[[ -n $base ]] || die "branch principale non determinabile: indicalo come secondo argomento"
+	email=$(git config user.email || true)
+	[[ -n $email ]] || die "user.email non configurato: regola 12"
+	authors=$(git log --format='%ae' "$base..$branch" | sort -fu)
+	other=$(printf '%s\n' "$authors" | grep -vixF -- "$email" | grep -v '^$' || true)
+
+	trailers=$(git log --format='%(trailers:key=Co-Authored-By,valueonly)' "$base..$branch" | grep -v '^$' || true)
+	bad=$(printf '%s\n' "$trailers" | grep -v '\.invalid>$' | grep -v '^$' || true)
+	if [[ -n $bad ]]; then
+		printf 'agents-coord: Co-Authored-By non conformi alla regola 12:\n%s\n' "$bad" >&2
+	fi
+
+	if [[ -z $other ]]; then
+		echo diretto
+		return 0
+	fi
+	echo pull-request
+	printf 'agents-coord: autori diversi da %s:\n%s\n' "$email" "$other" >&2
+	return 1
+}
+
+age() {
+	local s=$(($(now) - $1))
+	if ((s < 120)); then printf '%ss' "$s"; elif ((s < 7200)); then printf '%sm' $((s / 60)); else printf '%sh' $((s / 3600)); fi
+}
+
+cmd_status() {
+	local f id l owner state found=0
+	init_state
+	lock_state
+	echo "Sessioni (TTL ${TTL}s):"
+	for f in "$S"/sessions/*; do
+		[[ -f $f ]] || continue
+		found=1
+		id=$(basename "$f")
+		if is_alive "$id"; then state=attiva; else state=scaduta; fi
+		printf '  %-40s %-8s modello=%s branch=%s heartbeat=%s fa\n' \
+			"$id" "$state" "$(get "$f" model)" "$(get "$f" branch)" "$(age "$(get "$f" heartbeat)")"
+	done
+	((found)) || echo "  nessuna"
+	echo "Task assegnati:"
+	found=0
+	for l in "$S"/locks/*; do
+		[[ -f $l ]] || continue
+		found=1
+		owner=$(lock_owner "$l")
+		if is_alive "$owner"; then state=attiva; else state=scaduta; fi
+		printf '  %-12s %s (%s)\n' "$(basename "$l")" "${owner:--}" "$state"
+	done
+	((found)) || echo "  nessuno"
+	if [[ -f $S/merge.lock ]]; then
+		echo "Merge in corso: $(lock_owner "$S/merge.lock")"
+	else
+		echo "Merge in corso: nessuno"
+	fi
+	local changes orphans tid kind
+	echo "Checkout principale:"
+	changes=$(foreign_changes)
+	if [[ -z $changes ]]; then
+		echo "  pulito"
+	else
+		printf '  MODIFICHE NON COMMITTATE fuori da .agents/ (%s file): possibile harness non registrato; non toccarle, chiedi all'\''utente (regola 8)\n' \
+			"$(wc -l <<<"$changes")"
+		head -n 10 <<<"$changes" | sed 's/^/    /'
+	fi
+	orphans=$(orphan_tasks)
+	if [[ -n $orphans ]]; then
+		echo "Task in-progress senza sessione attiva:"
+		while IFS=$'\t' read -r tid kind; do
+			if [[ $kind == mai-preso ]]; then
+				printf '  %-12s mai preso con agents-coord: possibile harness non registrato; non riprenderlo, chiedi all'\''utente (regola 8)\n' "$tid"
+			else
+				printf '  %-12s sessione scaduta: riprendibile, annotalo nell'\''handoff (regola 8)\n' "$tid"
+			fi
+		done <<<"$orphans"
+	fi
+}
+
+cmd_guard_commit() {
+	local branch staged owner
+	[[ ${AGENTS_COORD_ALLOW_MAIN:-} == 1 ]] && return 0
+	branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)
+	[[ -n $branch && $branch == "$(main_branch)" ]] || return 0
+	[[ -e $(git rev-parse --git-path MERGE_HEAD) ]] && return 0
+	staged=$(git diff --cached --name-only | grep -vE "$COORD_PATHS_RE" || true)
+	[[ -n $staged ]] || return 0
+	init_state
+	owner=$(lock_owner "$S/merge.lock")
+	if [[ -n $owner ]] && is_alive "$owner"; then
+		return 0
+	fi
+	printf 'agents-coord: commit sul branch principale %s rifiutato: nessuna sessione attiva tiene il lock di merge.\n' "$branch" >&2
+	printf 'Lavora nel worktree del tuo task (branch agent/<harness>/<task>) e unisci con merge-lock (regole 7 e 8).\n' >&2
+	printf 'Commit manuale dell'\''utente: AGENTS_COORD_ALLOW_MAIN=1 git commit …\n' >&2
+	return 1
+}
+
+cmd_gc() {
+	local f id l owner
+	init_state
+	lock_state
+	for f in "$S"/sessions/*; do
+		[[ -f $f ]] || continue
+		id=$(basename "$f")
+		if ! is_alive "$id"; then
+			rm -f "$f"
+			echo "rimossa sessione scaduta: $id"
+		fi
+	done
+	for l in "$S"/locks/* "$S/merge.lock"; do
+		[[ -f $l ]] || continue
+		owner=$(lock_owner "$l")
+		if ! is_alive "$owner"; then
+			rm -f "$l"
+			echo "rimosso lock scaduto: $(basename "$l") ($owner)"
+		fi
+	done
+}
+
+cmd_init() {
+	local top
+	top=$(git rev-parse --show-toplevel 2>/dev/null) || die "non sei in un repository git"
+	mkdir -p "$top/.agents"
+	local pair src dst
+	for pair in "PLAN.md:.agents/PLAN.md" "HANDOFF.md:.agents/HANDOFF.md" "gitignore:.gitignore"; do
+		src="$ROOT/templates/${pair%%:*}"
+		dst="$top/${pair#*:}"
+		if [[ -e $dst ]]; then
+			echo "esiste già: ${pair#*:}"
+		else
+			cp "$src" "$dst"
+			echo "creato: ${pair#*:}"
+		fi
+	done
+	install_hook
+}
+
+valid_model() { [[ ${1:-} =~ ^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$ ]]; }
+
+# Righe della tabella modelli per un harness: "versione<TAB>account<TAB>tier<TAB>modelli<TAB>verificato".
+model_rows() {
+	awk -F'|' -v h="$1" '
+		function trim(x) { gsub(/^[ \t]+|[ \t]+$/, "", x); return x }
+		NF >= 9 && trim($2) == h {
+			print trim($3) "\t" trim($4) "\t" trim($5) "\t" trim($6) "\t" trim($(NF-1))
+		}' "$MODELS_FILE" 2>/dev/null
+}
+
+# Tier di esecuzione di un task: la delega della tabella "Esecuzione dei task" in
+# rules/models.md (righe "| id | tier del task | tier di esecuzione | ... |"), altrimenti
+# il tier del task.
+exec_tier() {
+	local harness=$1 tier=$2 t
+	t=$(awk -F'|' -v h="$harness" -v t="$tier" '
+		function trim(x) { gsub(/^[ \t`]+|[ \t`]+$/, "", x); return x }
+		function is_tier(x) { return x == "frontier" || x == "standard" || x == "veloce" }
+		NF == 7 && trim($2) == h && trim($3) == t && is_tier(trim($4)) { print trim($4); exit }
+	' "$MODELS_FILE" 2>/dev/null)
+	printf '%s\n' "${t:-$tier}"
+}
+
+cmd_exec_tier() {
+	local harness=${1:-} tier=${2:-}
+	valid_name "$harness" || die "nome harness non valido: '$harness'"
+	[[ $tier == frontier || $tier == standard || $tier == veloce ]] || die "tier non valido: '$tier' (frontier, standard, veloce)"
+	exec_tier "$harness" "$tier"
+}
+
+quota_file() { printf '%s/%s__%s' "$QUOTA_DIR" "$1" "$2"; }
+
+# 0 se il modello ha la quota segnata come esaurita e non ancora ripristinata.
+quota_exhausted() {
+	local f until
+	f=$(quota_file "$1" "$2")
+	[[ -f $f ]] || return 1
+	until=$(cat "$f")
+	[[ $until =~ ^[0-9]+$ ]] && (($(now) < until))
+}
+
+# Stato delle righe di un harness in rules/models.md (regola 4).
+models_check() {
+	local harness=$1 hversion=$2 rows version account tier models verified days oldest="" f
+	local versions="" plan_unknown=0
+	local sub
+	sub=$(awk -F'|' -v h="$harness" '
+		function trim(x) { gsub(/^[ \t]+|[ \t]+$/, "", x); return x }
+		NF == 6 && trim($2) == h { print trim($3); exit }' "$MODELS_FILE" 2>/dev/null)
+	if [[ -z $sub || $sub == "da compilare" ]]; then
+		echo "  sub-agent di $harness: scelta del modello per sub-agent da compilare in $MODELS_FILE (regola 7)"
+	fi
+	rows=$(model_rows "$harness")
+	if [[ -z $rows ]]; then
+		echo "  modelli di $harness: righe assenti: INIZIALIZZA la tabella in $MODELS_FILE (regola 4)"
+		return 0
+	fi
+	if grep -q "da compilare" <<<"$rows"; then
+		echo "  modelli di $harness: da compilare: INIZIALIZZA le tue righe in $MODELS_FILE (regola 4)"
+		return 0
+	fi
+	while IFS=$'\t' read -r version account tier models verified; do
+		if [[ ! $verified =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+			echo "  modelli di $harness ($tier): data di verifica assente: RIVERIFICA (regola 4)"
+			continue
+		fi
+		[[ -z $oldest || $verified < $oldest ]] && oldest=$verified
+		if [[ -n $hversion && $version != "$hversion" && $versions != *"[$version]"* ]]; then
+			versions+="[$version]"
+			echo "  modelli di $harness: verificati per la versione $version, in uso $hversion: RIVERIFICA (regola 4)"
+		fi
+		[[ $account == *"da verificare"* ]] && plan_unknown=1
+	done <<<"$rows"
+	if ((plan_unknown)); then
+		echo "  modelli di $harness: piano dell'account da verificare (regola 4)"
+	fi
+	if [[ -n $oldest ]]; then
+		days=$((($(now) - $(date -d "$oldest" +%s)) / 86400))
+		if ((days > 30)); then
+			echo "  modelli di $harness: verificati $days giorni fa: RIVERIFICA le tue righe (regola 4)"
+		else
+			echo "  modelli di $harness: verificati il $oldest"
+		fi
+	fi
+	for f in "$QUOTA_DIR/${harness}__"*; do
+		[[ -f $f ]] || continue
+		if quota_exhausted "$harness" "${f##*__}"; then
+			echo "  quota esaurita: ${f##*__} fino a $(date -d "@$(cat "$f")" '+%Y-%m-%d %H:%M')"
+		fi
+	done
+}
+
+cmd_model() {
+	local harness=${1:-} tier=${2:-} downgrade=0 row models item name i
+	valid_name "$harness" || die "nome harness non valido: '$harness'"
+	shift 2 || die "uso: model <harness> <tier> [--allow-downgrade]"
+	while (($#)); do
+		case $1 in
+		--allow-downgrade) downgrade=1; shift ;;
+		*) die "opzione sconosciuta: $1" ;;
+		esac
+	done
+	for ((i = 0; i < ${#TIERS[@]}; i++)); do [[ ${TIERS[i]} == "$tier" ]] && break; done
+	((i < ${#TIERS[@]})) || die "tier non valido: '$tier' (frontier, standard, veloce)"
+
+	row=$(model_rows "$harness" | awk -F'\t' -v t="$tier" '$3 == t { print; exit }')
+	models=$(cut -f4 <<<"$row")
+	if [[ -z $row || $models == *"da compilare"* ]]; then
+		die "modelli di $harness per il tier $tier da compilare in $MODELS_FILE (regola 4)"
+	fi
+	while IFS= read -r item; do
+		# shellcheck disable=SC2016 # i backtick sono letterali: delimitano il nome
+		name=$(sed -n 's/^[^`]*`\([^`]*\)`.*/\1/p' <<<"$item")
+		[[ -n $name ]] || continue
+		quota_exhausted "$harness" "$name" && continue
+		if [[ $item == *"(consumo)"* ]]; then
+			printf 'agents-coord: %s è a consumo: rispetta i limiti di spesa e annotalo nell'\''handoff (regola 4)\n' "$name" >&2
+		fi
+		printf '%s\n' "$name"
+		return 0
+	done < <(printf '%s\n' "$models" | sed 's/→/\n/g; s/,[[:space:]]*`/\n`/g')
+
+	if ((downgrade)) && ((i + 1 < ${#TIERS[@]})); then
+		printf 'agents-coord: tier %s esaurito, scendo a %s (solo con delega esplicita dell'\''utente, da annotare nell'\''handoff): il risultato va rivisto con tier frontier (regola 4)\n' \
+			"$tier" "${TIERS[i + 1]}" >&2
+		cmd_model "$harness" "${TIERS[i + 1]}" --allow-downgrade
+		return
+	fi
+	printf 'agents-coord: tutti i modelli %s di %s hanno la quota esaurita: attendi il ripristino o chiedi all'\''utente (regola 4)\n' \
+		"$tier" "$harness" >&2
+	return 1
+}
+
+cmd_quota_exhausted() {
+	local harness=${1:-} model=${2:-} when until
+	valid_name "$harness" || die "nome harness non valido: '$harness'"
+	valid_model "$model" || die "nome modello non valido: '$model'"
+	shift 2
+	until=$(($(now) + 3600))
+	while (($#)); do
+		case $1 in
+		--until)
+			when=${2:?manca il valore di --until}
+			if [[ $when =~ ^[0-9]+$ ]]; then until=$when; else until=$(date -d "$when" +%s) || die "data non valida: $when"; fi
+			shift 2
+			;;
+		*) die "opzione sconosciuta: $1" ;;
+		esac
+	done
+	mkdir -p "$QUOTA_DIR"
+	printf '%s\n' "$until" | write_atomic "$(quota_file "$harness" "$model")"
+	printf 'quota di %s (%s) esaurita fino a %s\n' "$model" "$harness" "$(date -d "@$until" '+%Y-%m-%d %H:%M')"
+}
+
+cmd_quota_reset() {
+	local harness=${1:-} model=${2:-}
+	valid_name "$harness" || die "nome harness non valido: '$harness'"
+	valid_model "$model" || die "nome modello non valido: '$model'"
+	rm -f "$(quota_file "$harness" "$model")"
+}
+
+cmd_doctor() {
+	local version review days t harness="" hversion=""
+	while (($#)); do
+		case $1 in
+		--harness) harness=${2:?manca il valore di --harness}; shift 2 ;;
+		--harness-version) hversion=${2:?manca il valore di --harness-version}; shift 2 ;;
+		*) die "opzione sconosciuta: $1" ;;
+		esac
+	done
+	[[ -z $harness ]] || valid_name "$harness" || die "nome harness non valido: '$harness'"
+	version=$(cat "$ROOT/VERSION" 2>/dev/null || echo ?)
+	review=$(sed -n 's/^Ultima revisione: *\([0-9-]*\).*/\1/p' "$ROOT/CHANGELOG.md" 2>/dev/null | head -n1)
+	echo "Regole harness-skills v$version ($ROOT)"
+	if [[ -n $review ]] && days=$((($(now) - $(date -d "$review" +%s)) / 86400)); then
+		if ((days > 30)); then
+			echo "  ultima revisione: $review, $days giorni fa: REVISIONE NECESSARIA (regola 15)"
+		else
+			echo "  ultima revisione: $review, $days giorni fa"
+		fi
+	else
+		echo "  ultima revisione: sconosciuta (regola 15)"
+	fi
+	if "$ROOT/install.sh" --check >/dev/null 2>&1; then
+		echo "  installazione negli harness: aggiornata"
+	else
+		echo "  installazione negli harness: DA AGGIORNARE (esegui $ROOT/install.sh)"
+	fi
+	if [[ -n $harness ]]; then
+		single_line "$hversion" || die "versione non valida"
+		models_check "$harness" "$hversion"
+	else
+		echo "  modelli: indica --harness <id> per controllare la tua riga (regola 4)"
+	fi
+	echo "Strumenti:"
+	for t in git gh gitleaks rtk shellcheck bats docker; do
+		if command -v "$t" >/dev/null; then printf '  %-10s ok\n' "$t"; else printf '  %-10s mancante\n' "$t"; fi
+	done
+	# v2.10.0: il demone del relay deve essere sempre attivo; se è spento lo avvia staccato (regola 8)
+	if [[ -x $ROOT/bin/agents-relay ]]; then
+		echo "Relay:"
+		"$ROOT/bin/agents-relay" ensure-daemon 2>&1 | sed 's/^/  /' || true
+	fi
+	if git rev-parse --git-dir >/dev/null 2>&1; then
+		echo "Git:"
+		printf '  autore: %s <%s>\n' "$(git config user.name || echo '?')" "$(git config user.email || echo '?')"
+		[[ -n $(git config user.email || true) ]] || echo "  IDENTITÀ NON CONFIGURATA: fermati e chiedi all'utente (regola 12)"
+		case $(hook_state) in
+		installato) echo "  hook del branch principale: installato" ;;
+		assente) echo "  hook del branch principale: ASSENTE (esegui agents-coord init, regola 8)" ;;
+		*) echo "  hook del branch principale: hook pre-commit non gestito: aggiungi 'agents-coord guard-commit' (regola 8)" ;;
+		esac
+		cmd_status
+	else
+		echo "Non sei in un repository git: regola 2."
+	fi
+}
+
+main() {
+	local cmd=${1:-help}
+	shift || true
+	case $cmd in
+	register) cmd_register "$@" ;;
+	heartbeat) cmd_heartbeat "$@" ;;
+	unregister) cmd_unregister "$@" ;;
+	claim) cmd_claim "$@" ;;
+	release) cmd_release "$@" ;;
+	next) cmd_next "$@" ;;
+	merge-lock) cmd_merge_lock "$@" ;;
+	merge-unlock) cmd_merge_unlock "$@" ;;
+	can-merge) cmd_can_merge "$@" ;;
+	status) cmd_status ;;
+	gc) cmd_gc ;;
+	init) cmd_init ;;
+	guard-commit) cmd_guard_commit ;;
+	doctor) cmd_doctor "$@" ;;
+	model) cmd_model "$@" ;;
+	exec-tier) cmd_exec_tier "$@" ;;
+	quota-exhausted) cmd_quota_exhausted "$@" ;;
+	quota-reset) cmd_quota_reset "$@" ;;
+	help | -h | --help) usage ;;
+	*) usage >&2; exit 2 ;;
+	esac
+}
+
+main "$@"

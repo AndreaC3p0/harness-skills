@@ -1,0 +1,22 @@
+# --- Segreti e credenziali ---------------------------------------------------
+*.key
+*.p12
+*.pem
+.env
+.env.*
+credentials*.json
+secrets/
+# negazioni sempre in fondo alla sezione: in .gitignore vince l'ultima regola
+!.env.example
+
+# --- Harness di sviluppo (configurazioni locali) ------------------------------
+.claude/settings.local.json
+.worktrees/
+
+# --- Log e file temporanei ----------------------------------------------------
+*.log
+*.tmp
+tmp/
+
+# --- Dipendenze, build e cache: aggiungere i template di github/gitignore -----
+# per lo stack del progetto (es. Node, Python, Java), una voce per riga.

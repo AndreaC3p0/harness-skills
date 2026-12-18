@@ -1,0 +1,76 @@
+{
+  "name": "harness-relay",
+  "displayName": "Harness Relay",
+  "description": "Read-only status of the harness-skills rules mechanism: quotas, relay, sessions, tasks and locks.",
+  "version": "0.7.0",
+  "publisher": "harness-skills",
+  "private": true,
+  "license": "Apache-2.0",
+  "engines": { "vscode": "^1.95.0" },
+  "categories": ["Other"],
+  "main": "./out/src/extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        { "id": "harnessRelay", "title": "Harness Relay", "icon": "media/icon.svg" }
+      ]
+    },
+    "views": {
+      "harnessRelay": [
+        { "type": "webview", "id": "harnessRelay.view", "name": "Stato" }
+      ]
+    },
+    "commands": [
+      { "command": "harnessRelay.refresh", "title": "Harness Relay: refresh", "icon": "$(refresh)" },
+      { "command": "harnessRelay.openPlan", "title": "Harness Relay: open the plan" },
+      { "command": "harnessRelay.openHandoff", "title": "Harness Relay: open the handoff" },
+      { "command": "harnessRelay.checkRemote", "title": "Harness Relay: check the remote (uses the network)" },
+      { "command": "harnessRelay.openBrief", "title": "Harness Relay: open a task brief" },
+      { "command": "harnessRelay.openTask", "title": "Harness Relay: task brief, logs and actions" },
+      { "command": "harnessRelay.startTask", "title": "Harness Relay: start a task" },
+      { "command": "harnessRelay.startParallel", "title": "Harness Relay: start ready tasks in parallel" },
+      { "command": "harnessRelay.openUsage", "title": "Harness Relay: usage by model", "icon": "$(graph)" },
+      { "command": "harnessRelay.openMap", "title": "Harness Relay: open the agent map", "icon": "$(type-hierarchy)" },
+      { "command": "harnessRelay.openFlow", "title": "Harness Relay: rules and models flow", "icon": "$(git-merge)" },
+      { "command": "harnessRelay.openTaskMap", "title": "Harness Relay: open the task map", "icon": "$(checklist)" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "harnessRelay.refresh", "when": "view == harnessRelay.view", "group": "navigation" },
+        { "command": "harnessRelay.openUsage", "when": "view == harnessRelay.view", "group": "navigation" },
+        { "command": "harnessRelay.openMap", "when": "view == harnessRelay.view", "group": "navigation" },
+        { "command": "harnessRelay.openFlow", "when": "view == harnessRelay.view", "group": "navigation" },
+        { "command": "harnessRelay.openTaskMap", "when": "view == harnessRelay.view", "group": "navigation" }
+      ]
+    },
+    "configuration": {
+      "title": "Harness Relay",
+      "properties": {
+        "harnessRelay.repository": {
+          "type": "string",
+          "default": "",
+          "description": "Absolute path of the repository to watch. Empty: first workspace folder."
+        },
+        "harnessRelay.refreshSeconds": {
+          "type": "number",
+          "default": 30,
+          "minimum": 10,
+          "description": "Seconds between refreshes (minimum 10)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "tsc -p tsconfig.json && node --test out/test/",
+    "lint": "tsc --noEmit -p tsconfig.json",
+    "package": "npm run build && vsce package --no-dependencies --out harness-relay-$npm_package_version.vsix"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@types/vscode": "1.95.0",
+    "@vscode/vsce": "4.1.1",
+    "typescript": "7.0.2"
+  }
+}
