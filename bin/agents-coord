@@ -640,6 +640,34 @@ quota_exhausted() {
 	[[ $until =~ ^[0-9]+$ ]] && (($(now) < until))
 }
 
+# Modelli che i CLI degli engine offrono e la tabella non conosce (regola 4). Elenco locale:
+# `agy models` e gli id presenti nel binario di Claude Code. Un id è nuovo se non compare
+# nella tabella e la sua versione supera la più alta nota della stessa famiglia.
+new_models_check() {
+	local agy claude out
+	agy=${AGENTS_AGY_BIN:-$(command -v agy || echo "$HOME/.gemini/bin/agy")}
+	claude=${AGENTS_CLAUDE_BIN:-${CLAUDE_CODE_EXECPATH:-$(command -v claude || true)}}
+	for out in "antigravity:$agy" "claude-code:$claude"; do
+		local harness=${out%%:*} bin=${out#*:} found new
+		[[ -x $bin ]] || continue
+		if [[ $harness == antigravity ]]; then
+			found=$(timeout 30 "$bin" models 2>/dev/null | grep -oE '^(claude|gemini)-[a-z0-9-]+') || continue
+		else
+			# senza \b: nel binario gli id possono essere attaccati ad altro testo; via quelli datati
+			found=$(grep -aoE 'claude-(opus|sonnet|haiku|fable)-[0-9]+(-[0-9]+)?' "$bin" 2>/dev/null | grep -vE '[0-9]{6}') || continue
+		fi
+		# il livello di effort non è un modello diverso
+		new=$(sed -E 's/-(low|medium|high|xhigh)$//' <<<"$found" | sort -uV | awk '
+			function fam(id,   a, n, i, f) { n = split(id, a, "-"); for (i = 1; i <= n; i++) if (a[i] !~ /^[0-9]+$/) f = f "-" a[i]; return f }
+			function ver(id,   a, n, i, v, k) { n = split(id, a, "-"); for (i = 1; i <= n; i++) if (a[i] ~ /^[0-9]+$/) { v = v sprintf("%09d", a[i]); k++ } for (; k < 3; k++) v = v sprintf("%09d", 0); return v }
+			NR == FNR { known[$0] = 1; f = fam($0); if (ver($0) > top[f]) top[f] = ver($0); next }
+			!($0 in known) && (!(fam($0) in top) || ver($0) "" > top[fam($0)] "") { print }
+		' <(grep -oE '(claude|gemini)-[a-z0-9]+(-[a-z0-9]+)*' "$MODELS_FILE" 2>/dev/null | sed -E 's/-(low|medium|high|xhigh)$//') - | tr '\n' ' ')
+		[[ -n $new ]] && echo "  modelli nuovi di $harness non in tabella: ${new% }: aggiorna le righe in $MODELS_FILE (regola 4)"
+	done
+	return 0
+}
+
 # Stato delle righe di un harness in rules/models.md (regola 4).
 models_check() {
 	local harness=$1 hversion=$2 rows version account tier models verified days oldest="" f
@@ -790,6 +818,7 @@ cmd_doctor() {
 	if [[ -n $harness ]]; then
 		single_line "$hversion" || die "versione non valida"
 		models_check "$harness" "$hversion"
+		new_models_check
 	else
 		echo "  modelli: indica --harness <id> per controllare la tua riga (regola 4)"
 	fi

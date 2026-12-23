@@ -11,7 +11,7 @@ setup() {
 	export AGENTS_MODELS_FILE="$BATS_TEST_DIRNAME/fixtures/models.md"
 	export AGENTS_RELAY_MODELS="$BATS_TEST_DIRNAME/fixtures/models.md"
 	export GIT_CONFIG_NOSYSTEM=1
-	unset XDG_STATE_HOME XDG_CONFIG_HOME
+	unset XDG_STATE_HOME XDG_CONFIG_HOME CLAUDE_CODE_EXECPATH
 	mkdir -p "$HOME"
 	git config --global user.name "Test User"
 	git config --global user.email "test@example.com"
@@ -528,4 +528,19 @@ EOF
 	run "$COORD" doctor
 	[[ $output == *"Relay:"* ]]
 	[[ $output == *"demone del relay: non necessario"* ]]
+}
+
+@test "doctor segnala i modelli nuovi dei CLI non presenti in tabella" {
+	cat >"$BATS_TEST_TMPDIR/agy" <<'EOF'
+#!/bin/sh
+printf 'claude-opus-9-9-medium\tnuovo\nclaude-opus-1-0-medium\tvecchio\n'
+EOF
+	printf 'xx claude-sonnet-9-9attaccato claude-sonnet-1-0 claude-opus-4-20250514 yy\n' >"$BATS_TEST_TMPDIR/claude"
+	chmod +x "$BATS_TEST_TMPDIR/agy" "$BATS_TEST_TMPDIR/claude"
+	AGENTS_AGY_BIN="$BATS_TEST_TMPDIR/agy" AGENTS_CLAUDE_BIN="$BATS_TEST_TMPDIR/claude" \
+		run "$COORD" doctor --harness claude-code
+	[[ $output == *"nuovi di antigravity"*"claude-opus-9-9"* ]]
+	[[ $output == *"nuovi di claude-code"*"claude-sonnet-9-9"* ]]
+	[[ $output != *"claude-opus-1-0-medium"* ]]
+	[[ $output != *"claude-sonnet-1-0"* ]]
 }

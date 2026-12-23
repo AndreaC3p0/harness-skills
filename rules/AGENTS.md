@@ -171,6 +171,14 @@ Security always takes precedence over convenience, speed and performance.
   committed to the rules repository.
 - Re-verify your rows if they are more than 30 days old or if the harness version or the
   account plan changes; changing already-filled values follows rules 14 and 15.
+- New models: `agents-coord doctor` reports model ids that an engine's CLI offers and the
+  table does not know (`agy models`, the ids shipped in the Claude Code binary), when they
+  are newer than the known ones of their family or of a new family. At session start the
+  orchestrator checks the report; for engines without a list, it checks the selector or
+  the official documentation whenever the harness version changes. A newer version of a
+  family already in a row takes its place in the same tier and position (the previous one
+  stays as fallback) without approval; a new family or a tier change follows rules 14
+  and 15. Verify the id with the engine before relying on it, and record source and date.
 
 **Fallback for exhausted quotas**
 - Choose the model with `agents-coord model <harness> <tier>`.
@@ -417,6 +425,15 @@ shared by all worktrees and not versioned.
   skills.sh (`npx skills`); aggregators (e.g. SkillsMP) only for searching.
 - Before installing or updating a skill read all of it, scripts included. Prefer
   official or audited sources, pin the version, record the skill and the reason.
+- graphify and REA (`reverse-engineer-anything`) are mandatory whenever the requested
+  action is compatible with them. graphify: any question about a codebase, its
+  architecture or its files, and before a sub-agent explores it (use the existing graph,
+  refresh it when the code has changed, and tell sub-agents to query it first). REA:
+  reverse engineering of binaries, packaged apps, firmware, browser targets or running
+  web applications (not ordinary analysis of a source repository). If the skill or its
+  tool is missing, ask the user to install it (say what, from where and why) before
+  going on without it; do not install it on your own, and if the user declines, say so
+  in the handoff.
 
 ## 11. Token consumption
 
