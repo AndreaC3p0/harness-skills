@@ -544,3 +544,13 @@ EOF
 	[[ $output != *"claude-opus-1-0-medium"* ]]
 	[[ $output != *"claude-sonnet-1-0"* ]]
 }
+
+@test "next: copilot prende solo i task che il piano gli assegna" {
+	a=$("$COORD" register copilot)
+	run --separate-stderr "$COORD" next "$a"
+	[ "$status" -eq 1 ]
+	sed -i '/^| *T4 /s/| *[^|]*|\([^|]*|\)$/| copilot |\1/' .agents/PLAN.md
+	run --separate-stderr "$COORD" next "$a"
+	[ "$status" -eq 0 ]
+	[[ $output == "T4 "* ]]
+}

@@ -2,6 +2,11 @@
 
 Semver: major when a mandatory behaviour changes, minor when a rule is added, patch for fixes.
 
+## 2.24.0 - 2026-12-26
+
+- **Behaviour change** (rule 8): Copilot is opt-in. It takes only the `todo` tasks whose Harness column in the plan is `copilot`, never unassigned ones, in every mode (`agents-relay` tick, strategy and `start`, `agents-coord next`). Before, it could get security or authorization tasks, which the plan marks as standard.
+- To let Copilot work on a task, write `copilot` in its Harness column. Check rows already marked `copilot`: earlier recovery strategies may have written it.
+
 ## 2.23.0 - 2026-12-23
 
 - New rule 4 check for new models: `agents-coord doctor` reports model ids offered by the Antigravity and Claude Code CLIs that the models table does not know.

@@ -198,7 +198,9 @@ Copilot) and sleeps at most until the first known quota restore. When an engine 
 exhausted to available it restarts immediately (without the frequency waits) and computes the strategy:
 each ready job goes to the engine suited to its tier (table in `rules/models.md`), best
 in the ranking and with enough quota, or waits; `todo` tasks are reassigned and
-the handoff receives a "Strategia al ripristino di …" (recovery strategy) section. A live Claude session that is
+the handoff receives a "Strategia al ripristino di …" (recovery strategy) section. Copilot is
+opt-in: it takes only the `todo` tasks whose Harness column in the plan is `copilot`, never
+unassigned ones (neither from the relay nor from `agents-coord next`). A live Claude session that is
 stalled on the limit error does not block the wake-up. In the brief, `Bocciature: N` (N >= 2)
 raises the task by one tier.
 

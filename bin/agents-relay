@@ -82,7 +82,7 @@ DEFAULTS = {
     "wake_agy": "1",
     "agy_skip_permissions": "1",  # v2.13.1: approvazione automatica degli strumenti di agy in headless
     "agy_model": "",
-    # v2.3.0: Copilot (piano Free) come worker dei task S pronti e non assegnati
+    # v2.3.0: Copilot (piano Free) come worker dei task S; v2.24.0: solo quelli assegnati a `copilot`
     "wake_copilot": "1",
     "copilot_model": "auto",
     "copilot_min_remaining": "0.10",
@@ -1141,6 +1141,8 @@ def engine_fits(name, e, it):
         return "nessun modello %s nella tabella" % etier
     if e.get("sizes") and it["effort"] not in e["sizes"]:
         return "effort %s fuori dal suo ambito" % it["effort"]
+    if e.get("worker") and it.get("harness") != name:  # v2.24.0: opt-in, mai i task non assegnati
+        return "task non assegnato a lui nel PLAN"
     return None
 
 
@@ -1851,7 +1853,10 @@ def omni_quota(cfg):
 
 
 def copilot_work(ctx, rows):
-    """Task per Copilot: todo pronti, non assegnati ad altri, di effort S.
+    """Task per Copilot: todo pronti che il PLAN assegna a ``copilot``, di effort S.
+
+    v2.24.0: opt-in in tutte le modalita': i task senza harness non vanno mai a Copilot
+    (sicurezza e autorizzazione nel piano sono tier standard).
 
     v2.4.0: con modelli gratuiti (omniroute) mai task frontier: sicurezza, segreti e dati
     sensibili restano ai modelli a pagamento (regola 3).
@@ -1864,7 +1869,7 @@ def copilot_work(ctx, rows):
     sizes = ("S", "M") if omni else ("S",)
     tiers = engine_tiers(parse_models(read_models_text()), "copilot", omni) - {"frontier"}
     stopped = stopped_tasks(ctx.st)
-    return [r for r in ready_todo(rows) if r["harness"] in ("", "-", "copilot")
+    return [r for r in ready_todo(rows) if r["harness"] == "copilot"
             and r["id"] not in stopped
             and task_effort(ctx.relay, r) in sizes
             and required_tier(r.get("tier"), task_bocciature(ctx.relay, r["id"])) in tiers
@@ -3380,7 +3385,7 @@ def cmd_start(argv):
         copilot_ok = (
             ctx.cfg.get("wake_copilot") == "1"
             and row["stato"] == "todo"
-            and row["harness"] in ("", "-", "copilot")
+            and row["harness"] == "copilot"
             and task_effort(ctx.relay, row) in sizes
             and btier in tiers
         )

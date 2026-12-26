@@ -960,10 +960,33 @@ copilot_quota() { # copilot_quota <percent_remaining>
 	printf '{"quota_snapshots":{"chat":{"percent_remaining":%s,"unlimited":false}}}' "$1" >"$FAKE_GH"
 }
 
-@test "v2.3: Copilot prende un task S pronto e non assegnato, con permessi limitati" {
+@test "v2.24: un task standard non assegnato non va a Copilot ma a un altro engine; con harness copilot lo prende" {
 	copilot_quota 80
-	plan "| T1 | todo | -  | veloce | a | - | Task piccolo |
-| T2 | todo | -  | standard | b | - | Task medio |"
+	agy_state
+	usage 99
+	agy 0.8
+	plan "| T1 | todo | -  | standard | a | - | Autorizzazione |"
+	git commit -qam "piano"
+	echo "Effort: S" | "$RELAY" brief T1 - >/dev/null
+	"$RELAY" tick
+	for _ in 1 2 3 4 5; do [ -s "$CALLS/agy" ] && break; sleep 0.2; done
+	grep -q -- "claim <id> T1" "$CALLS/agy"
+	[ ! -e "$CALLS/copilot" ]
+	run "$RELAY" strategy
+	[[ "$output" != *"T1"*"-> copilot"* ]]
+	plan "| T2 | todo | -  | standard | b | copilot | Di Copilot |"
+	git commit -qam "assegnato"
+	echo "Effort: S" | "$RELAY" brief T2 - >/dev/null
+	set_state '{"holder":"claude-code","since":1}'
+	"$RELAY" tick
+	for _ in 1 2 3 4 5; do [ -s "$CALLS/copilot" ] && break; sleep 0.2; done
+	grep -q -- "-p .*claim <id> T2" "$CALLS/copilot"
+}
+
+@test "v2.3: Copilot prende un task S assegnato, con permessi limitati" {
+	copilot_quota 80
+	plan "| T1 | todo | -  | veloce | a | copilot | Task piccolo |
+| T2 | todo | -  | standard | b | copilot | Task medio |"
 	git commit -qam "piano"
 	"$RELAY" tick
 	for _ in 1 2 3 4 5; do [ -s "$CALLS/copilot" ] && break; sleep 0.2; done
@@ -974,7 +997,7 @@ copilot_quota() { # copilot_quota <percent_remaining>
 }
 
 @test "v2.3: Copilot non parte senza quota, da systemd o senza task S" {
-	plan "| T1 | todo | -  | veloce | a | - | Task piccolo |"
+	plan "| T1 | todo | -  | veloce | a | copilot | Task piccolo |"
 	git commit -qam "piano"
 	copilot_quota 5
 	"$RELAY" tick
@@ -1001,7 +1024,7 @@ copilot_quota() { # copilot_quota <percent_remaining>
 	printf 'sk-test-segreta' >"$HOME/.config/harness-skills/omniroute-copilot.key"
 	sed -i "s#^copilot_omni_url=.*#copilot_omni_url=file://$BATS_TEST_TMPDIR/omni#" "$RDIR/config"
 	copilot_quota 80
-	plan "| T2 | todo | - | veloce | b | - | Piccolo |"
+	plan "| T2 | todo | - | veloce | b | copilot | Piccolo |"
 	git commit -qam "piano"
 	"$RELAY" tick
 	for _ in 1 2 3 4 5; do [ -s "$CALLS/copilot" ] && break; sleep 0.2; done
@@ -1016,7 +1039,7 @@ copilot_quota() { # copilot_quota <percent_remaining>
 	sed -i "s#^copilot_omni_url=.*#copilot_omni_url=file://$BATS_TEST_TMPDIR/omni#" "$RDIR/config"
 	copilot_quota 80
 	echo "copilot_native_first=0" >>"$RDIR/config"
-	plan "| T2 | todo | - | veloce | b | - | Piccolo |"
+	plan "| T2 | todo | - | veloce | b | copilot | Piccolo |"
 	git commit -qam "piano"
 	"$RELAY" tick
 	for _ in 1 2 3 4 5; do [ -s "$CALLS/copilot" ] && break; sleep 0.2; done
@@ -1028,8 +1051,8 @@ copilot_quota() { # copilot_quota <percent_remaining>
 	echo '{"data":[]}' >"$BATS_TEST_TMPDIR/omni/models"
 	printf 'sk-test-segreta' >"$HOME/.config/harness-skills/omniroute-copilot.key"
 	sed -i "s#^copilot_omni_url=.*#copilot_omni_url=file://$BATS_TEST_TMPDIR/omni#" "$RDIR/config"
-	plan "| T1 | todo | - | frontier | a | - | Sicurezza |
-| T2 | todo | - | veloce | b | - | Piccolo |"
+	plan "| T1 | todo | - | frontier | a | copilot | Sicurezza |
+| T2 | todo | - | veloce | b | copilot | Piccolo |"
 	git commit -qam "piano"
 	GH_TOKEN=gh-segreto SSH_AUTH_SOCK=/x CLAUDE_CODE_MESSAGING_TOKEN=t ANTHROPIC_API_KEY=k MIO_SECRET=s "$RELAY" tick
 	for _ in 1 2 3 4 5; do [ -s "$CALLS/copilot" ] && break; sleep 0.2; done
@@ -1058,7 +1081,7 @@ copilot_quota() { # copilot_quota <percent_remaining>
 	mkdir -p "$HOME/.config/harness-skills"
 	printf 'sk-test' >"$HOME/.config/harness-skills/omniroute-copilot.key"
 	sed -i "s#^copilot_omni_url=.*#copilot_omni_url=file://$BATS_TEST_TMPDIR/assente#" "$RDIR/config"
-	plan "| T2 | todo | - | veloce | b | - | Piccolo |"
+	plan "| T2 | todo | - | veloce | b | copilot | Piccolo |"
 	git commit -qam "piano"
 	"$RELAY" tick
 	sleep 0.3
@@ -1075,7 +1098,7 @@ branch_with_work() { # branch_with_work <branch>: branch con un commit proprio
 
 @test "v2.5.2: Copilot non rilancia un task che ha gia' un branch agent/*/<task>" {
 	copilot_quota 80
-	plan "| T1 | todo | -  | veloce | a | - | Task piccolo |"
+	plan "| T1 | todo | -  | veloce | a | copilot | Task piccolo |"
 	git commit -qam "piano"
 	branch_with_work agent/copilot/T1
 	"$RELAY" tick
@@ -1085,7 +1108,7 @@ branch_with_work() { # branch_with_work <branch>: branch con un commit proprio
 
 @test "v2.9.1: Copilot riprende un task con branch esistente se il brief dice Riprendi: si, una volta" {
 	copilot_quota 80
-	plan "| T1 | todo | -  | veloce | a | - | Task piccolo |"
+	plan "| T1 | todo | -  | veloce | a | copilot | Task piccolo |"
 	git commit -qam "piano"
 	git branch agent/copilot/T1
 	printf 'Effort: S\nRIFACIMENTO: correggi i test\nRiprendi: si\n' | "$RELAY" brief T1 -
@@ -1101,7 +1124,7 @@ branch_with_work() { # branch_with_work <branch>: branch con un commit proprio
 
 @test "v2.9.1: senza il marcatore un task con branch esistente non riparte" {
 	copilot_quota 80
-	plan "| T1 | todo | -  | veloce | a | - | Task piccolo |"
+	plan "| T1 | todo | -  | veloce | a | copilot | Task piccolo |"
 	git commit -qam "piano"
 	branch_with_work agent/copilot/T1
 	printf 'Effort: S\nRiprendi: no\n' | "$RELAY" brief T1 -
@@ -1112,7 +1135,7 @@ branch_with_work() { # branch_with_work <branch>: branch con un commit proprio
 
 @test "v2.9.2: dopo un 429 di Copilot il relay attende invece di lanciare il task successivo" {
 	copilot_quota 80
-	plan "| T1 | todo | -  | veloce | a | - | Task piccolo |"
+	plan "| T1 | todo | -  | veloce | a | copilot | Task piccolo |"
 	git commit -qam "piano"
 	printf 'Error: 429 credentials cooling down\n' >"$RDIR/copilot-1.log"
 	"$RELAY" tick
@@ -1137,7 +1160,7 @@ EOS
 	printf 'harness=copilot\nbranch=agent/copilot/T9\nheartbeat=%s\n' "$old" >"$COMMON/agents/sessions/copilot-1-a"
 	printf 'harness=copilot\nbranch=agent/copilot/T8\nheartbeat=%s\n' "$(date +%s)" >"$COMMON/agents/sessions/copilot-2-b"
 	printf 'harness=claude-code\nbranch=agent/claude-code/T7\nheartbeat=%s\n' "$old" >"$COMMON/agents/sessions/claude-3-c"
-	plan "| T1 | todo | -  | veloce | a | - | Task piccolo |"
+	plan "| T1 | todo | -  | veloce | a | copilot | Task piccolo |"
 	git commit -qam "piano"
 	"$RELAY" tick
 	[ "$(cat "$CALLS/coord")" = "unregister copilot-1-a" ]
@@ -1149,8 +1172,8 @@ EOS
 	echo '{"data":[]}' >"$BATS_TEST_TMPDIR/omni/models"
 	printf 'sk-test' >"$HOME/.config/harness-skills/omniroute-copilot.key"
 	sed -i "s#^copilot_omni_url=.*#copilot_omni_url=file://$BATS_TEST_TMPDIR/omni#" "$RDIR/config"
-	plan "| T1 | todo | - | standard | a | - | Grande |
-| T2 | todo | - | standard | b | - | Medio |"
+	plan "| T1 | todo | - | standard | a | copilot | Grande |
+| T2 | todo | - | standard | b | copilot | Medio |"
 	git commit -qam "piano"
 	printf 'Effort: L\ngrande\n' | "$RELAY" brief T1 -
 	"$RELAY" tick
@@ -1161,7 +1184,7 @@ EOS
 
 @test "v2.8: finito un task, Copilot riparte dopo l'attesa minima, non dopo mezz'ora" {
 	copilot_quota 80
-	plan "| T1 | todo | -  | veloce | a | - | Task piccolo |"
+	plan "| T1 | todo | -  | veloce | a | copilot | Task piccolo |"
 	git commit -qam "piano"
 	set_state "{\"holder\":\"claude-code\",\"since\":1,\"last_copilot_wake\":$(($(date +%s) - 120))}"
 	"$RELAY" tick
@@ -1320,7 +1343,7 @@ item() { # item <id> <stato> <tier> <effort> [harness]
 	run pystrat "{\"items\":[$(item T3 review frontier S antigravity)],\"engines\":$(eng 0.8)}"
 	[[ $output == "T3=claude-code:"* ]]
 	# il worker a costo minimo prende i suoi task se e' disponibile
-	run pystrat "{\"items\":[$(item T4 todo veloce S)],\"engines\":{\"claude-code\":{\"state\":\"ok\",$ENG_ALL,\"rank\":1},
+	run pystrat "{\"items\":[$(item T4 todo veloce S copilot)],\"engines\":{\"claude-code\":{\"state\":\"ok\",$ENG_ALL,\"rank\":1},
 		\"copilot\":{\"state\":\"ok\",\"tiers\":[\"standard\",\"veloce\"],\"rank\":99,\"worker\":true,\"sizes\":[\"S\"]}}}"
 	[[ $output == "T4=copilot:adeguato, costo minimo" ]]
 }
@@ -1342,7 +1365,7 @@ item() { # item <id> <stato> <tier> <effort> [harness]
 
 @test "v2.10: Copilot non prende un task frontier nemmeno con il piano GitHub (si attende)" {
 	copilot_quota 80
-	plan "| T1 | todo | -  | frontier | a | - | Sicurezza piccola |"
+	plan "| T1 | todo | -  | frontier | a | copilot | Sicurezza piccola |"
 	git commit -qam "piano"
 	echo "Effort: S" | "$RELAY" brief T1 - >/dev/null
 	"$RELAY" tick
@@ -1358,7 +1381,7 @@ item() { # item <id> <stato> <tier> <effort> [harness]
 
 @test "v2.12.5: status --json include la strategia con un task pronto assegnato" {
 	copilot_quota 80
-	plan "| T1 | todo | -  | veloce | a | - | Task piccolo |"
+	plan "| T1 | todo | -  | veloce | a | copilot | Task piccolo |"
 	git commit -qam "piano"
 	echo "Effort: S" | "$RELAY" brief T1 - >/dev/null
 	run "$RELAY" status --json
@@ -1454,7 +1477,7 @@ EOP
 
 @test "v2.10.1: un 504 su Kimi fa partire subito il lancio successivo con Nemotron, che riprende il task" {
 	omni_setup
-	plan "| T1 | todo | - | standard | a | - | Task medio |"
+	plan "| T1 | todo | - | standard | a | copilot | Task medio |"
 	git commit -qam "piano"
 	printf 'Failed to get response from the AI model; retried 5 times\nLast error: [504]: Fetch timeout after 110000ms\n' >"$CALLS/copilot-out"
 	omni_tick 1
@@ -1473,7 +1496,7 @@ EOP
 
 @test "v2.17: errori consecutivi raddoppiano l'attesa (5, 10 minuti), un successo la azzera" {
 	omni_setup
-	plan "| T1 | todo | - | standard | a | - | Task medio |"
+	plan "| T1 | todo | - | standard | a | copilot | Task medio |"
 	git commit -qam "piano"
 	printf 'Failed to get response from the AI model; retried 5 times\nLast error: [504]: Fetch timeout after 110000ms\n' >"$CALLS/copilot-out"
 	omni_tick 1
@@ -1484,7 +1507,7 @@ EOP
 
 @test "v2.17: con tutti i modelli gratuiti in raffreddamento Copilot risulta in attesa e il task standard passa ad altri engine" {
 	omni_setup
-	plan "| T1 | todo | - | standard | a | - | Task medio |"
+	plan "| T1 | todo | - | standard | a | copilot | Task medio |"
 	git commit -qam "piano"
 	for m in nvidia/moonshotai/kimi-k3.1-pro nvidia/nvidia/nemotron-3-ultra-550b-a55b \
 		nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b nvidia/poolside/laguna-xs-2.1; do
@@ -1497,7 +1520,7 @@ EOP
 
 @test "v2.10.1: il raffreddamento scade e si torna al primo modello" {
 	omni_setup
-	plan "| T1 | todo | - | standard | a | - | Task medio |"
+	plan "| T1 | todo | - | standard | a | copilot | Task medio |"
 	git commit -qam "piano"
 	set_cooldown nvidia/moonshotai/kimi-k3.1-pro -60
 	omni_tick 1
@@ -1506,7 +1529,7 @@ EOP
 
 @test "v2.10.1: con tutti i modelli in raffreddamento si attende" {
 	omni_setup
-	plan "| T1 | todo | - | standard | a | - | Task medio |"
+	plan "| T1 | todo | - | standard | a | copilot | Task medio |"
 	git commit -qam "piano"
 	for m in nvidia/moonshotai/kimi-k3.1-pro nvidia/nvidia/nemotron-3-ultra-550b-a55b \
 		nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b nvidia/poolside/laguna-xs-2.1; do
@@ -1521,7 +1544,7 @@ EOP
 @test "v2.11.0: con tutti i modelli OmniRoute in raffreddamento ripiega sul piano GitHub (auto), senza sandbox" {
 	omni_setup
 	copilot_quota 80
-	plan "| T1 | todo | - | standard | a | - | Task medio |"
+	plan "| T1 | todo | - | standard | a | copilot | Task medio |"
 	git commit -qam "piano"
 	for m in nvidia/moonshotai/kimi-k3.1-pro nvidia/nvidia/nemotron-3-ultra-550b-a55b \
 		nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b nvidia/poolside/laguna-xs-2.1; do
@@ -1537,7 +1560,7 @@ EOP
 @test "v2.11.0: con il ripiego sul piano GitHub in raffreddamento si attende" {
 	omni_setup
 	copilot_quota 80
-	plan "| T1 | todo | - | standard | a | - | Task medio |"
+	plan "| T1 | todo | - | standard | a | copilot | Task medio |"
 	git commit -qam "piano"
 	for m in nvidia/moonshotai/kimi-k3.1-pro nvidia/nvidia/nemotron-3-ultra-550b-a55b \
 		nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b nvidia/poolside/laguna-xs-2.1 github:auto; do
@@ -1552,7 +1575,7 @@ EOP
 @test "v2.11.0: un 429 sul piano GitHub mette in raffreddamento il ripiego" {
 	omni_setup
 	copilot_quota 80
-	plan "| T1 | todo | - | standard | a | - | Task medio |"
+	plan "| T1 | todo | - | standard | a | copilot | Task medio |"
 	git commit -qam "piano"
 	for m in nvidia/moonshotai/kimi-k3.1-pro nvidia/nvidia/nemotron-3-ultra-550b-a55b \
 		nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b nvidia/poolside/laguna-xs-2.1; do
@@ -1570,7 +1593,7 @@ EOP
 	omni_setup
 	copilot_quota 80
 	rm "$BATS_TEST_TMPDIR/omni/models"
-	plan "| T1 | todo | - | standard | a | - | Task medio |"
+	plan "| T1 | todo | - | standard | a | copilot | Task medio |"
 	git commit -qam "piano"
 	omni_tick 1
 	[ "$(last_model)" = "auto" ]
@@ -1579,7 +1602,7 @@ EOP
 
 @test "v2.10.1: un 410 mette il modello in raffreddamento per 24 ore, con notifica" {
 	omni_setup
-	plan "| T1 | todo | - | standard | a | - | Task medio |"
+	plan "| T1 | todo | - | standard | a | copilot | Task medio |"
 	git commit -qam "piano"
 	printf 'Error [410]: model_shutdown\n' >"$CALLS/copilot-out"
 	omni_tick 1
@@ -1597,7 +1620,7 @@ EOP
 
 @test "v2.10.1: la lista dei modelli dipende dal tier del task" {
 	omni_setup
-	plan "| T1 | todo | - | veloce | a | - | Task piccolo |"
+	plan "| T1 | todo | - | veloce | a | copilot | Task piccolo |"
 	git commit -qam "piano"
 	set_cooldown nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b 1200
 	omni_tick 1
@@ -1607,7 +1630,7 @@ EOP
 @test "v2.10.1: l'override copilot_omni_models viene rispettato" {
 	omni_setup
 	printf 'copilot_omni_models=nvidia/acme/uno, nvidia/acme/due\n' >>"$RDIR/config"
-	plan "| T1 | todo | - | standard | a | - | Task medio |"
+	plan "| T1 | todo | - | standard | a | copilot | Task medio |"
 	git commit -qam "piano"
 	set_cooldown nvidia/acme/uno 1200
 	omni_tick 1
@@ -1659,7 +1682,7 @@ EOS
 
 @test "v2.12.0: un branch senza commit propri (sessione fallita) si riprende" {
 	copilot_quota 80
-	plan "| T1 | todo | -  | veloce | a | - | Task piccolo |"
+	plan "| T1 | todo | -  | veloce | a | copilot | Task piccolo |"
 	git commit -qam "piano"
 	git branch agent/copilot/T1
 	"$RELAY" tick
@@ -1668,7 +1691,7 @@ EOS
 }
 
 @test "v2.12.0: lavoro concluso in un branch e non integrato: segnalato da rivedere" {
-	plan "| T1 | todo | -  | veloce | a | - | Task piccolo |"
+	plan "| T1 | todo | -  | veloce | a | copilot | Task piccolo |"
 	git commit -qam "piano"
 	git checkout -qb agent/copilot/T1
 	sed -i 's/| T1 | todo |/| T1 | review |/' .agents/PLAN.md
@@ -1742,7 +1765,7 @@ fake_worker() { # fake_worker <nome>: processo finto in background, registrato c
 
 @test "v2.12.6: stop ferma il processo del task, lo registra e impedisce il rilancio" {
 	copilot_quota 80
-	plan "| T1 | todo | -  | veloce | a | - | Task piccolo |"
+	plan "| T1 | todo | -  | veloce | a | copilot | Task piccolo |"
 	git commit -qam "piano"
 	fake_worker copilot-fake
 	run "$RELAY" stop T1
@@ -1758,7 +1781,7 @@ fake_worker() { # fake_worker <nome>: processo finto in background, registrato c
 }
 
 @test "v2.12.6: stop rifiuta un pid il cui cmdline non e' copilot" {
-	plan "| T1 | todo | -  | veloce | a | - | Task piccolo |"
+	plan "| T1 | todo | -  | veloce | a | copilot | Task piccolo |"
 	git commit -qam "piano"
 	fake_worker altro-processo
 	run "$RELAY" stop T1
@@ -1780,7 +1803,7 @@ fake_worker() { # fake_worker <nome>: processo finto in background, registrato c
 
 @test "v2.12.6: restart toglie l'interruzione, scrive Riprendi: si e rilancia subito" {
 	copilot_quota 80
-	plan "| T1 | todo | -  | veloce | a | - | Task piccolo |"
+	plan "| T1 | todo | -  | veloce | a | copilot | Task piccolo |"
 	git commit -qam "piano"
 	fake_worker copilot-fake
 	"$RELAY" stop T1
@@ -1826,8 +1849,8 @@ fake_worker() { # fake_worker <nome>: processo finto in background, registrato c
 
 @test "v2.13.1: start avvia due task pronti in parallelo su Copilot e stop ferma solo il target" {
 	copilot_quota 80
-	plan "| T1 | todo | -  | veloce | a | - | Primo |
-| T2 | todo | -  | veloce | b | - | Secondo |"
+	plan "| T1 | todo | -  | veloce | a | copilot | Primo |
+| T2 | todo | -  | veloce | b | copilot | Secondo |"
 	git commit -qam "piano parallelo"
 	run "$RELAY" start T1
 	[ "$status" -eq 0 ]
@@ -1894,7 +1917,7 @@ EOS
 # v2.19.2: un claim attivo di agents-coord e' un task preso, anche con il branch ancora vuoto
 claim_setup() { # claim_setup <eta-heartbeat-secondi>
 	copilot_quota 80
-	plan "| T2 | todo | - | veloce | b | - | Piccolo |"
+	plan "| T2 | todo | - | veloce | b | copilot | Piccolo |"
 	git commit -qam "piano"
 	git branch agent/claude-code/T2
 	session other-sess "$1"
