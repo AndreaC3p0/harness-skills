@@ -310,7 +310,9 @@ shared by all worktrees and not versioned.
   after each review; to make Copilot resume a task that already has its branch
   (rework or interrupted work) add the line `Riprendi: si` to the brief. When the hook asks, yield with `agents-relay yield <harness>`
   after committing the WIP. Another harness's work is reviewed before the merge.
-  Copilot (CLI) takes ready, unassigned S tasks when it has quota. Order of models
+  Copilot is opt-in: in every mode it takes only the `todo` tasks whose Harness column in
+  the plan is `copilot`, never unassigned ones. The relay launches it (CLI) on the ready
+  ones when it has quota. Order of models
   (user delegation): first the native ones in its plan for the requested tier
   (S tasks), then, if the OmniRoute extension is installed (key present), the models managed by
   OmniRoute or local ones, in a sandbox without secrets, also with M tasks; an error from the native
@@ -369,7 +371,7 @@ shared by all worktrees and not versioned.
   engine (model for the task's tier, or for the delegated tier, in `models.md`; from the
   second rejection the higher tier, with the line `Bocciature: <n>` in the brief; never
   frontier to free models) that ranks best and has quota covering the effort; the
-  minimum-cost worker takes the tasks in its scope. If the best one recovers before the other finishes (reviews: within 1 day)
+  minimum-cost worker takes the tasks in its scope (Copilot: only those assigned to it). If the best one recovers before the other finishes (reviews: within 1 day)
   wait for it. Who does what, why and what is waiting goes in the handoff and in a notification
   (`agents-relay strategy` shows it).
 - Wait instead of falling back: if the only available engine would give a result
