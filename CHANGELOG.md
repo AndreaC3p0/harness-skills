@@ -2,6 +2,10 @@
 
 Semver: major when a mandatory behaviour changes, minor when a rule is added, patch for fixes.
 
+## 2.25.0 - 2026-12-29
+
+- New rule 10: web interfaces are designed UI/UX first, with a dedicated skill (found with `find-skills` if missing); a page is done only after its screenshots have been checked. Requested and approved by the user.
+
 ## 2.24.0 - 2026-12-26
 
 - **Behaviour change** (rule 8): Copilot is opt-in. It takes only the `todo` tasks whose Harness column in the plan is `copilot`, never unassigned ones, in every mode (`agents-relay` tick, strategy and `start`, `agents-coord next`). Before, it could get security or authorization tasks, which the plan marks as standard.

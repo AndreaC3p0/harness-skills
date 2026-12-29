@@ -436,6 +436,11 @@ shared by all worktrees and not versioned.
   tool is missing, ask the user to install it (say what, from where and why) before
   going on without it; do not install it on your own, and if the user declines, say so
   in the handoff.
+- **Web interfaces: UI/UX first** (user request). Before writing or changing a page,
+  decide what the user has to do there, sketch or mock it up and check it is consistent
+  with the existing pages; use a UI/UX skill and, if none is installed, find one
+  (`find-skills`). A page is done only after its screenshots have been looked at in a
+  browser, on a wide and a narrow screen. Briefs to sub-agents and other engines state it.
 
 ## 11. Token consumption
 
