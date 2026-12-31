@@ -283,6 +283,8 @@ machine, at the same time.
 
 - **Registration**: at startup, the harness registers (name, session id, model, PID,
   branch/worktree, start time) and updates a periodic *heartbeat*.
+- **Launched engines**: a process started by another session (engine CLI, headless agent)
+  gets its own session and a heartbeat for as long as it runs, sent by whoever launches it.
 - **Presence check**: before taking a task and before every merge, check which
   other harnesses are active and on which tasks.
 - **Taking tasks**: each harness takes **the first plan task not yet assigned

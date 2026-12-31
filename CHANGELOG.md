@@ -2,6 +2,13 @@
 
 Semver: major when a mandatory behaviour changes, minor when a rule is added, patch for fixes.
 
+## 2.26.0 - 2026-12-31
+
+- New `agents-coord run`: launches an engine with its own session, heartbeat while it runs and,
+  with `--task`/`--from`, takes the task and gives it back at the end.
+- New rule 8 item: an engine launched as a process is always started with it (sessions of
+  `agy -p` processes waiting on a test slot were expiring and their tasks disappeared).
+
 ## 2.25.0 - 2026-12-29
 
 - New rule 10: web interfaces are designed UI/UX first, with a dedicated skill (found with `find-skills` if missing); a page is done only after its screenshots have been checked. Requested and approved by the user.

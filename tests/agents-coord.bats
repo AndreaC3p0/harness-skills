@@ -554,3 +554,27 @@ EOF
 	[ "$status" -eq 0 ]
 	[[ $output == "T4 "* ]]
 }
+
+@test "run tiene viva la sessione oltre il TTL, assegna il task e lo restituisce" {
+	me=$("$COORD" register claude-code)
+	"$COORD" claim "$me" T2
+	export AGENTS_TTL=3 AGENTS_RUN_BEAT=1
+	"$COORD" heartbeat "$me"
+	run "$COORD" run antigravity --model m --task T2 --from "$me" -- \
+		bash -c 'sleep 5; "$0" status; echo "id=$AGENTS_SESSION_ID"' "$COORD"
+	[ "$status" -eq 0 ]
+	[[ $output =~ T2[[:space:]]+antigravity-[^[:space:]]+[[:space:]]+\(attiva\) ]]
+	[[ $output == *"id=antigravity-"* ]]
+	[ "$(find "$(state)/sessions" -name 'antigravity-*' | wc -l)" -eq 0 ]
+	grep -q "$me" "$(state)/locks/T2"
+}
+
+@test "run restituisce l'esito del comando e rifiuta un task altrui" {
+	run "$COORD" run antigravity -- bash -c 'exit 7'
+	[ "$status" -eq 7 ]
+	other=$("$COORD" register codex)
+	"$COORD" claim "$other" T2
+	run "$COORD" run antigravity --task T2 -- true
+	[ "$status" -ne 0 ]
+	[[ $output == *"task non disponibile"* ]]
+}
