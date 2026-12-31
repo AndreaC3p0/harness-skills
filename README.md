@@ -141,6 +141,7 @@ harness's row in `rules/models.md` needs to be initialized or re-verified.
 id=$(agents-coord register claude-code --model claude-opus-5-5)
 read -r task tier model < <(agents-coord next "$id")   # free task, tier and model
 agents-coord heartbeat "$id"
+agents-coord run antigravity --task T001 --from "$id" -- agy -p "…"   # launched engine: own session and heartbeat
 agents-coord can-merge agent/claude-code/T001
 agents-coord merge-lock "$id" && git merge … ; agents-coord merge-unlock "$id"
 agents-coord release "$id" T001

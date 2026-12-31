@@ -31,6 +31,10 @@ Sessione
   register <harness> [--model M] [--pid P]  registra l'harness, stampa l'id di sessione
   heartbeat <id>                            segnala che la sessione è attiva
   unregister <id>                           rilascia i lock e rimuove la sessione
+  run <harness> [--model M] [--task T [--from <id>]] -- <comando…>
+                            esegue il comando con una sessione propria e il battito
+                            finché dura; --task la assegna (--from: la toglie a <id> e
+                            gliela restituisce alla fine)
 
 Task
   next <id> [--plan FILE]   prende il primo task disponibile del piano e stampa
@@ -289,6 +293,50 @@ cmd_unregister() {
 		[[ $(lock_owner "$l") == "$id" ]] && rm -f "$l"
 	done
 	rm -f "$(session_file "$id")"
+}
+
+# Un engine lanciato come processo (es. `agy -p`) spesso non manda il battito mentre aspetta un
+# comando lungo: la sessione scade e il task sparisce. Il battito lo manda chi lo ha lanciato.
+# Ogni comando di stato è un sottoprocesso: chiamato qui dentro terrebbe il lock per tutta la durata.
+cmd_run() {
+	local harness=${1:-} model=- task="" from="" id pid rc=0 beat=${AGENTS_RUN_BEAT:-60}
+	valid_name "$harness" || die "nome harness non valido: '$harness'"
+	shift
+	while (($#)); do
+		case $1 in
+		--model) model=${2:?manca il valore di --model}; shift 2 ;;
+		--task) task=${2:?manca il valore di --task}; shift 2 ;;
+		--from) from=${2:?manca il valore di --from}; shift 2 ;;
+		--) shift; break ;;
+		*) die "opzione sconosciuta: $1" ;;
+		esac
+	done
+	(($#)) || die "manca il comando dopo --"
+	id=$("$SELF" register "$harness" --model "$model" --pid $$)
+	if [[ -n $task ]]; then
+		[[ -z $from ]] || "$SELF" release "$from" "$task" >/dev/null 2>&1 || from=""
+		if ! "$SELF" claim "$id" "$task" >/dev/null; then
+			"$SELF" unregister "$id"
+			[[ -z $from ]] || "$SELF" claim "$from" "$task" >/dev/null || true
+			die "task non disponibile: $task"
+		fi
+	fi
+	AGENTS_SESSION_ID=$id "$@" <&0 &
+	pid=$!
+	trap 'kill "$pid" 2>/dev/null || true' INT TERM HUP
+	while kill -0 "$pid" 2>/dev/null; do
+		"$SELF" heartbeat "$id" >/dev/null 2>&1 || true
+		# attesa interrompibile: la fine del comando si vede entro un secondo
+		local i
+		for ((i = 0; i < beat; i++)); do
+			kill -0 "$pid" 2>/dev/null || break
+			sleep 1
+		done
+	done
+	wait "$pid" || rc=$?
+	"$SELF" unregister "$id" >/dev/null 2>&1 || true
+	[[ -z $from ]] || "$SELF" claim "$from" "$task" >/dev/null 2>&1 || true
+	return "$rc"
 }
 
 # Progetti condivisi (2.7.0): presa del task sul remote con una ref dedicata,
@@ -744,6 +792,7 @@ cmd_model() {
 	if [[ -z $row || $models == *"da compilare"* ]]; then
 		die "modelli di $harness per il tier $tier da compilare in $MODELS_FILE (regola 4)"
 	fi
+	# shellcheck disable=SC2016  # i backtick sono testo, non comandi
 	while IFS= read -r item; do
 		# shellcheck disable=SC2016 # i backtick sono letterali: delimitano il nome
 		name=$(sed -n 's/^[^`]*`\([^`]*\)`.*/\1/p' <<<"$item")
@@ -860,6 +909,7 @@ main() {
 	register) cmd_register "$@" ;;
 	heartbeat) cmd_heartbeat "$@" ;;
 	unregister) cmd_unregister "$@" ;;
+	run) cmd_run "$@" ;;
 	claim) cmd_claim "$@" ;;
 	release) cmd_release "$@" ;;
 	next) cmd_next "$@" ;;

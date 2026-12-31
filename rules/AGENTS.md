@@ -293,6 +293,11 @@ shared by all worktrees and not versioned.
 - Every command with your id updates the heartbeat; run `agents-coord heartbeat <id>`
   at least at every step of a long task. After 30 minutes without a heartbeat (or if the
   registered PID is no longer alive) your tasks become available again.
+- An engine or headless agent launched as a process (e.g. `agy -p`) is always started with
+  `agents-coord run <harness> --model <m> [--task <task> --from <id>] -- <command>`: it gives
+  it its own session, sends the heartbeat for as long as it runs (also while it waits on a
+  long command or a test slot) and unregisters it at the end. Never launch it bare: its
+  session expires and nobody sees who is doing what.
 - Before taking a task and before a merge: `agents-coord status`. Before the
   merge re-run `agents-coord claim <id> <task>`: if it fails, the task was taken over
   by another harness and must not be merged.
