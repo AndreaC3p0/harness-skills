@@ -578,3 +578,59 @@ EOF
 	[ "$status" -ne 0 ]
 	[[ $output == *"task non disponibile"* ]]
 }
+
+# --- 2.27.0 ---
+
+@test "marca di quota: dice quando è stata messa e non vale dopo un riavvio" {
+	"$COORD" quota-exhausted claude-code m1 --until 4102444800
+	run "$COORD" status
+	[[ $output == *"Quote segnate esaurite"* && $output == *"segnata il "* ]]
+	AGENTS_BOOT_TIME=4000000000 run "$COORD" status
+	[[ $output != *"Quote segnate esaurite"* ]]
+}
+
+@test "run rifiuta un modello di tier diverso da quello del task, --allow-tier lo consente" {
+	# T2 è standard
+	model=$(AGENTS_MODELS_FILE="$AGENTS_MODELS_FILE" "$COORD" model claude-code frontier)
+	run "$COORD" run claude-code --model "$model" --task T2 -- true
+	[ "$status" -eq 2 ]
+	[[ $output == *"richiede il tier"* ]]
+	run "$COORD" run claude-code --model "$model" --task T2 --allow-tier -- true
+	[ "$status" -eq 0 ]
+	std=$("$COORD" model claude-code standard)
+	run "$COORD" run claude-code --model "$std" --task T2 -- true
+	[ "$status" -eq 0 ]
+}
+
+@test "next non prende i task rinviati" {
+	sed -i 's/^| T2 | todo  |/| T2 | rinviato |/; s/^| T4 | todo  |/| T4 | rinviato |/' .agents/PLAN.md
+	a=$("$COORD" register a)
+	run "$COORD" next "$a"
+	[ "$status" -eq 1 ]
+}
+
+@test "merge-unlock rifiuta un PLAN.md svuotato o un HANDOFF.md accorciato" {
+	printf '%s\n' 1 2 3 4 5 6 7 8 9 10 >.agents/HANDOFF.md
+	git add .agents/HANDOFF.md
+	git commit -q -m "docs: handoff"
+	a=$("$COORD" register a)
+	"$COORD" merge-lock "$a"
+	: >.agents/PLAN.md
+	echo 1 >.agents/HANDOFF.md
+	run "$COORD" merge-unlock "$a"
+	[ "$status" -eq 2 ]
+	[[ $output == *"PLAN.md ha perso i task: T1"* && $output == *"HANDOFF.md"* ]]
+	git checkout -q .agents
+	run "$COORD" merge-unlock "$a"
+	[ "$status" -eq 0 ]
+}
+
+@test "doctor: serve il login di Antigravity e comando negato a Copilot" {
+	mkdir -p "$HOME/.local/state/agents-relay" "$(state)/relay"
+	echo '{"ts": 1, "data": null, "error": "login"}' >"$HOME/.local/state/agents-relay/usage-agy.json"
+	printf 'Denied, no one to approve shell command (rtk)\nChanges    +0 -0\n' >"$(state)/relay/copilot-1.log"
+	export AGENTS_RELAY_NO_DAEMON=1
+	run "$COORD" doctor
+	[[ $output == *"serve il login"* ]]
+	[[ $output == *"COPILOT: l'ultima sessione"* ]]
+}

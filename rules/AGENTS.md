@@ -185,7 +185,9 @@ Security always takes precedence over convenience, speed and performance.
 - If a model exhausts its quota (usage limit, credits finished, persistent rate limit):
   `agents-coord quota-exhausted <harness> <model> --until <recovery>`,
   then request the model again: you get the next equivalent of the same tier. The
-  mark applies to all of the harness's sessions on the machine.
+  mark applies to all of the harness's sessions on the machine. It expires at a reboot;
+  before replacing the tier's model because of a mark, re-check with a minimal call
+  (`agents-coord status` shows when it was set, `quota-reset` clears it).
 - Pay-per-use models: only within the user's spending limits; record their use
   in the handoff.
 - Tier exhausted: wait for recovery instead of falling back. Dropping a tier in
@@ -260,6 +262,8 @@ complex projects the local test mode is planned from the first plan.
 - Whoever executes a task writes status in `.agents/PLAN.md` and handoff notes only in the
   task's worktree, in its commit; on the main branch only whoever does the merge updates them.
 - Remove the worktrees and branches of integrated tasks.
+- In a shared scratchpad each agent deletes only its own files, by name.
+- A merge never shortens `.agents/PLAN.md` or `HANDOFF.md` (`merge-unlock` checks it).
 - **Resource economy** (user request): background processes cost as much as the
   work.
   - The full suite of a project with containers does not run in more than N simultaneous
@@ -413,7 +417,8 @@ shared by all worktrees and not versioned.
 ## 9. Plan and handoff
 
 - `.agents/PLAN.md`: table of tasks with id, status (`todo`, `in-progress`, `review`,
-  `done`), dependencies, **tier** (decided in planning with a frontier model), files in
+  `done`, or `rinviato` (on hold by the owner: nobody takes it until set back to
+  `todo`)), dependencies, **tier** (decided in planning with a frontier model), files in
   scope, harness, description. `agents-coord next` prints task, tier and model.
 - `.agents/HANDOFF.md`: current state, decisions and reasons, open problems,
   next steps, verification commands, tier and model used for each task (with any
