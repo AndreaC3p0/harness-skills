@@ -104,7 +104,8 @@ export function collectSubagents(repos: string[], nowSec: number): SubAgent[] {
         let metaAt = 0;
         try {
           metaAt = fs.statSync(metaFile).mtimeMs / 1000;
-          meta = JSON.parse(read(metaFile, 64 * 1024));
+          const parsed: unknown = JSON.parse(read(metaFile, 64 * 1024));
+          if (typeof parsed === "object" && parsed !== null) meta = parsed as Record<string, unknown>;
         } catch { /* no metadata: the transcript alone */ }
         const tail = parseTail(read(path.join(sub, name), TAIL));
         const title = typeof meta.description === "string" ? truncate(meta.description.replace(/\s+/g, " "), 80) : "sub-agent";

@@ -634,3 +634,54 @@ EOF
 	[[ $output == *"serve il login"* ]]
 	[[ $output == *"COPILOT: l'ultima sessione"* ]]
 }
+
+@test "run accetta le revisioni legittime, anche viste solo dal PLAN del ramo" {
+	std=$("$COORD" model claude-code standard)
+	top=$("$COORD" model claude-code frontier)
+	fast=$("$COORD" model claude-code veloce)
+	# T3 veloce: la revisione è standard, e prima della revisione il messaggio non ripete il tier
+	run "$COORD" run claude-code --model "$std" --task T3 -- true
+	[ "$status" -eq 2 ]
+	[[ $output == *"richiede il tier veloce ma "* ]]
+	git checkout -q -b agent/claude-code/T3
+	sed -i 's/^| T3 | todo  |/| T3 | review |/' .agents/PLAN.md
+	git commit -qam "feat: T3"
+	git checkout -q main
+	run "$COORD" run claude-code --model "$std" --task T3 -- true
+	[ "$status" -eq 0 ]
+	run "$COORD" run claude-code --model "$fast" --task T3 -- true
+	[ "$status" -eq 0 ]
+	# dopo una bocciatura la revisione è frontier
+	mkdir -p "$(state)/relay/tasks"
+	echo "Bocciature: 1" >"$(state)/relay/tasks/T3.md"
+	run "$COORD" run claude-code --model "$top" --task T3 -- true
+	[ "$status" -eq 0 ]
+}
+
+@test "merge-unlock di chi non possiede il lock non spegne il controllo" {
+	a=$("$COORD" register a)
+	b=$("$COORD" register b)
+	"$COORD" merge-lock "$a"
+	run "$COORD" merge-unlock "$b"
+	[ "$status" -ne 0 ]
+	: >.agents/PLAN.md
+	run "$COORD" merge-unlock "$a"
+	[ "$status" -eq 2 ]
+	[[ $output == *"PLAN.md ha perso i task"* ]]
+}
+
+@test "merge-unlock conta solo le righe delle tabelle con intestazione ID" {
+	printf '\n| Minaccia | Contromisura |\n|---|---|\n| Spoofing | login | x |\n' >>.agents/PLAN.md
+	# righe di task che proseguono dopo del testo, senza ripetere l'intestazione
+	printf '\nAltri task\n\n| T9 | todo | - | standard | e | - | in coda |\n' >>.agents/PLAN.md
+	git commit -qam "docs: minacce"
+	a=$("$COORD" register a)
+	"$COORD" merge-lock "$a"
+	sed -i 's/Spoofing/Impersonificazione/' .agents/PLAN.md
+	run "$COORD" merge-unlock "$a"
+	[ "$status" -eq 0 ]
+	"$COORD" merge-lock "$a"
+	sed -i '/^| T9 /d' .agents/PLAN.md
+	run "$COORD" merge-unlock "$a"
+	[[ $output == *"PLAN.md ha perso i task: T9"* ]]
+}

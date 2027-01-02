@@ -758,6 +758,8 @@ def recheck_agy_marks(log):
         left = [num(b.get("remaining_fraction")) for g in data.get("groups") or [] if g.get("name") == group
                 for b in g.get("buckets") or [] if not b.get("disabled")]
         try:
+            if num(mark.read_text().strip(), 0) - now() > 86400:  # messa apposta per giorni: resta
+                continue
             if left and all(v is not None and v > 0 for v in left) and now() - mark.stat().st_mtime > 600:
                 mark.unlink()
                 log("quota di %s (antigravity) di nuovo disponibile secondo `agy usage`: marca tolta" % model)
@@ -1957,12 +1959,15 @@ def branches_empty(repo, cfg, task):
     return bool(bs) and all(branch_ahead(repo, cfg, b) == 0 for b in bs)
 
 
+HELD_STATES = ("rinviato", "deferred")
+
+
 def pending_reviews(repo, cfg, rows):
     """v2.12.0: lavoro concluso in un branch e non ancora integrato: il PLAN del branch segna il
     task ``review`` o ``done`` mentre sul principale non e' ``done``. [(task, branch, sha)]"""
     out = []
     for r in rows:
-        if r["stato"] in ("done", "in-progress"):  # in corso sul principale: qualcuno ci lavora
+        if r["stato"] in ("done", "in-progress") + HELD_STATES:  # in corso sul principale: qualcuno ci lavora
             continue
         for b in task_branches(repo, r["id"]):
             if branch_ahead(repo, cfg, b) == 0:
@@ -3438,6 +3443,9 @@ def cmd_start(argv):
             return 1
         if row["stato"] == "done":
             print("agents-relay: task %s gia' concluso" % task, file=sys.stderr)
+            return 1
+        if row["stato"] in HELD_STATES:
+            print("agents-relay: task %s rinviato: rimettilo in todo nel PLAN per avviarlo" % task, file=sys.stderr)
             return 1
         if task_procs(ctx, task):
             print("agents-relay: task %s gia' in esecuzione" % task, file=sys.stderr)

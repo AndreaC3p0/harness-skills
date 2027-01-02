@@ -85,6 +85,8 @@ test("sub-agents: state from the transcript, content never kept", () => {
     assert.deepEqual(got.map((a) => [a.id, a.task, a.state, a.tool]), [["end", "T662", "finished", ""], ["run", "T663", "running", "Edit"]]);
     assert.ok(!JSON.stringify(got).includes("SEGRETO"));
     assert.equal(collectSubagents(["/r"], Date.now() / 1000 + 3600).length, 0);
+    fs.writeFileSync(path.join(dir, "agent-run.meta.json"), "null");
+    assert.equal(collectSubagents(["/r"], Date.now() / 1000).length, 2);
     assert.equal(parseTail(line([{ type: "tool_use", name: "SubagentHandback" }], "tool_use")).ended, true);
   } finally {
     delete process.env.CLAUDE_CONFIG_DIR;

@@ -304,31 +304,52 @@ model_tiers() {
 	model_rows "$1" | awk -F'\t' -v m="\`$2\`" '{ for (i = 1; i <= NF; i++) if (index($i, m)) { print $3; break } }'
 }
 
+# 0 se il PLAN di un ramo del task lo segna in revisione (sul principale resta `todo` finché non si unisce).
+branch_in_review() {
+	local task=$1 b st
+	while IFS= read -r b; do
+		[[ $b == */"$task" ]] || continue
+		st=$(git show "$b:.agents/PLAN.md" 2>/dev/null | plan_rows /dev/stdin | awk -F'\t' -v t="$task" '$1 == t { print $2; exit }')
+		[[ $st != review ]] || return 0
+	done < <(git for-each-ref --format='%(refname:short)' refs/heads/agent/)
+	return 1
+}
+
 # Rifiuta un modello di tier diverso da quello del task (regola 4); --allow-tier lo consente.
 check_run_tier() {
-	local harness=$1 model=$2 task=$3 plan row st tier brief rej=0 ok t
+	local harness=$1 model=$2 task=$3 plan row st tier brief rej=0 ok="" t tiers review exec_ok
 	plan="$(main_worktree)/.agents/PLAN.md"
 	[[ -f $plan ]] || return 0
 	row=$(plan_rows "$plan" | awk -F'\t' -v t="$task" '$1 == t { print; exit }')
 	IFS=$'\t' read -r _ st _ tier _ <<<"$row"
 	[[ $tier == frontier || $tier == standard || $tier == veloce ]] || return 0
-	local tiers
 	tiers=$(model_tiers "$harness" "$model")
 	if [[ -z $tiers ]]; then
 		printf 'agents-coord: %s non e'\'' nella tabella dei modelli di %s: tier non verificato\n' "$model" "$harness" >&2
 		return 0
 	fi
-	ok=" $tier $(exec_tier "$harness" "$tier") "
 	init_state
 	brief="$S/relay/tasks/$task.md"
 	[[ -f $brief ]] && rej=$(sed -n 's/^[[:space:]]*Bocciature:[[:space:]]*\([0-9]\{1,3\}\).*/\1/p' "$brief" | head -n1)
-	# revisione dopo una bocciatura: frontier; dalla seconda bocciatura il tier superiore (regola 4)
-	if [[ $st == review && ${rej:-0} -ge 1 ]]; then ok="frontier"; fi
-	if [[ $st != review && ${rej:-0} -ge 2 ]]; then
-		case $tier in veloce) ok=" standard " ;; *) ok=" frontier " ;; esac
+	rej=${rej:-0}
+	# revisione: standard; frontier se il task è frontier o già bocciato
+	review=standard
+	if [[ $tier == frontier ]] || ((10#$rej >= 1)); then review=frontier; fi
+	# esecuzione: tier del piano o delegato; dalla seconda bocciatura quello superiore
+	exec_ok="$tier $(exec_tier "$harness" "$tier")"
+	if ((10#$rej >= 2)); then
+		case $tier in veloce) exec_ok=standard ;; *) exec_ok=frontier ;; esac
 	fi
+	if [[ $st == review ]]; then
+		ok=$review
+	else
+		ok=$exec_ok
+		# in revisione solo sul ramo: può essere la revisione o una rilavorazione
+		! branch_in_review "$task" || ok="$ok $review"
+	fi
+	ok=$(tr ' ' '\n' <<<"$ok" | awk '!seen[$0]++' | paste -sd' ')
 	for t in $tiers; do [[ " $ok " == *" $t "* ]] && return 0; done
-	die "$task richiede il tier ${ok# }ma $model e' di tier ${tiers//$'\n'/, }: scegli con 'agents-coord model $harness $tier' (oppure --allow-tier, annotandolo nell'handoff)"
+	die "$task richiede il tier ${ok// / o } ma $model e' di tier ${tiers//$'\n'/, }: scegli con 'agents-coord model $harness ${ok%% *}' (oppure --allow-tier, annotandolo nell'handoff)"
 }
 
 cmd_run() {
@@ -442,9 +463,21 @@ cmd_release() {
 # Righe del piano come "id<TAB>stato<TAB>dipendenze<TAB>tier<TAB>harness", nell'ordine del file.
 # Le colonne Tier e Harness sono cercate per nome nell'intestazione; se mancano valgono "-".
 plan_rows() {
+	# Contano le righe della tabella con intestazione ID, anche se proseguono dopo del testo senza
+	# ripeterla; le righe di un'altra tabella (intestazione seguita da |---|) no. Una riga è
+	# trattenuta fino alla successiva, per sapere se era un'intestazione.
 	awk -F'|' '
 		function trim(s) { gsub(/^[ \t`]+|[ \t`]+$/, "", s); return s }
+		function flush() { if (held != "") print held; held = "" }
+		BEGIN { table = 0 }
+		/^[ \t]*\|[ \t|:-]*-[ \t|:-]*$/ {
+			if (head != "") { table = (head == "ID"); held = "" }
+			head = ""; next
+		}
+		!/^[ \t]*\|/ { flush(); head = ""; table = seen; next }
+		{ flush(); head = trim($2) }
 		NF >= 4 && trim($2) == "ID" {
+			table = seen = 1
 			tc = hc = 0
 			for (i = 2; i < NF; i++) {
 				if (tolower(trim($i)) == "tier") tc = i
@@ -452,14 +485,15 @@ plan_rows() {
 			}
 			next
 		}
-		NF >= 4 {
+		table && NF >= 4 {
 			id = trim($2); st = tolower(trim($3)); dep = trim($4)
 			tier = tc ? tolower(trim($tc)) : "-"
 			if (tier == "") tier = "-"
 			own = hc ? trim($hc) : "-"
 			if (own == "") own = "-"
-			if (id ~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/) print id "\t" st "\t" dep "\t" tier "\t" own
-		}' "$1"
+			if (id ~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/) held = id "\t" st "\t" dep "\t" tier "\t" own
+		}
+		END { flush() }' "$1"
 }
 
 cmd_next() {
@@ -571,9 +605,10 @@ cmd_merge_unlock() {
 		[[ -z $lost ]] || die "$lost
 ripristina il contenuto (git show $(cat "$S/merge.base"):.agents/PLAN.md) e ripeti; se la riduzione e' voluta: merge-unlock $id --allow-shrink"
 	fi
-	rm -f "$S/merge.base"
 	lock_state
 	release_lock "$S/merge.lock" "$id"
+	# solo dopo il rilascio riuscito: chi non possiede il lock non deve spegnere il controllo
+	rm -f "$S/merge.base"
 }
 
 cmd_can_merge() {

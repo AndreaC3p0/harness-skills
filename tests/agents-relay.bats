@@ -1992,8 +1992,33 @@ claim_setup() { # claim_setup <eta-heartbeat-secondi>
 	agy 0.8
 	q="$HOME/.local/state/harness-skills/quota"
 	mkdir -p "$q"
-	echo 4102444800 >"$q/antigravity__gemini-x"
+	echo $(($(date +%s) + 3600)) >"$q/antigravity__gemini-x"
 	touch -d '1 hour ago' "$q/antigravity__gemini-x"
 	"$RELAY" tick
 	[ ! -e "$q/antigravity__gemini-x" ]
+}
+
+@test "v2.27: una marca messa a mano per giorni resta anche se agy usage ha quota" {
+	agy_state
+	agy 0.8
+	q="$HOME/.local/state/harness-skills/quota"
+	mkdir -p "$q"
+	echo $(($(date +%s) + 5 * 86400)) >"$q/antigravity__gemini-x"
+	touch -d '1 hour ago' "$q/antigravity__gemini-x"
+	"$RELAY" tick
+	[ -e "$q/antigravity__gemini-x" ]
+}
+
+@test "v2.27: un task rinviato non e' tra le revisioni e start lo rifiuta" {
+	plan "| T1 | rinviato | -  | standard | a | - | Social |"
+	git commit -qam "piano"
+	git checkout -q -b agent/claude-code/T1
+	sed -i 's/| rinviato |/| review |/' .agents/PLAN.md
+	git commit -qam "lavoro"
+	git checkout -q main
+	run "$RELAY" strategy
+	[[ "$output" != *"T1"* ]]
+	run "$RELAY" start T1
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"rinviato"* ]]
 }
