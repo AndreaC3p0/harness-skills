@@ -1952,3 +1952,73 @@ claim_setup() { # claim_setup <eta-heartbeat-secondi>
 	run "$RELAY" start T2 --force
 	[[ $output != *"claim attivo"* ]]
 }
+
+# --- 2.27.0 ---
+
+@test "v2.27: il prompt di Copilot vieta il prefisso rtk" {
+	copilot_quota 80
+	plan "| T1 | todo | -  | veloce | a | copilot | Task piccolo |"
+	git commit -qam "piano"
+	"$RELAY" tick
+	for _ in 1 2 3 4 5; do [ -s "$CALLS/copilot" ] && break; sleep 0.2; done
+	grep -q "Non anteporre mai «rtk»" "$CALLS/copilot"
+}
+
+@test "v2.27: Copilot fermato da un comando negato senza modifiche non viene rilanciato" {
+	copilot_quota 80
+	plan "| T1 | todo | -  | veloce | a | copilot | Task piccolo |"
+	git commit -qam "piano"
+	mkdir -p "$RDIR"
+	printf 'Denied, no one to approve shell command (rtk)\nChanges    +0 -0\n' >"$RDIR/copilot-1.log"
+	set_state '{"holder":"claude-code","since":1,"copilot_logs":{"T1":"copilot-1.log"}}'
+	"$RELAY" tick
+	sleep 0.5
+	[ ! -s "$CALLS/copilot" ]
+	grep -q "comando negato senza alcuna modifica (task T1" "$RDIR/log"
+}
+
+@test "v2.27: agy non autenticato: la strategia dice di fare il login" {
+	plan "| T1 | todo | -  | standard | a | - | Lavoro |"
+	git commit -qam "piano"
+	printf '#!/bin/sh\necho "Error: you are not logged in" >&2\nexit 1\n' >"$BATS_TEST_TMPDIR/agy-out"
+	chmod +x "$BATS_TEST_TMPDIR/agy-out"
+	AGENTS_RELAY_AGY="$BATS_TEST_TMPDIR/agy-out" usage 99
+	AGENTS_RELAY_AGY="$BATS_TEST_TMPDIR/agy-out" run "$RELAY" strategy
+	[[ "$output" == *"serve il login"* ]]
+}
+
+@test "v2.27: una marca di Antigravity smentita da agy usage viene tolta" {
+	agy_state
+	agy 0.8
+	q="$HOME/.local/state/harness-skills/quota"
+	mkdir -p "$q"
+	echo $(($(date +%s) + 3600)) >"$q/antigravity__gemini-x"
+	touch -d '1 hour ago' "$q/antigravity__gemini-x"
+	"$RELAY" tick
+	[ ! -e "$q/antigravity__gemini-x" ]
+}
+
+@test "v2.27: una marca messa a mano per giorni resta anche se agy usage ha quota" {
+	agy_state
+	agy 0.8
+	q="$HOME/.local/state/harness-skills/quota"
+	mkdir -p "$q"
+	echo $(($(date +%s) + 5 * 86400)) >"$q/antigravity__gemini-x"
+	touch -d '1 hour ago' "$q/antigravity__gemini-x"
+	"$RELAY" tick
+	[ -e "$q/antigravity__gemini-x" ]
+}
+
+@test "v2.27: un task rinviato non e' tra le revisioni e start lo rifiuta" {
+	plan "| T1 | rinviato | -  | standard | a | - | Social |"
+	git commit -qam "piano"
+	git checkout -q -b agent/claude-code/T1
+	sed -i 's/| rinviato |/| review |/' .agents/PLAN.md
+	git commit -qam "lavoro"
+	git checkout -q main
+	run "$RELAY" strategy
+	[[ "$output" != *"T1"* ]]
+	run "$RELAY" start T1
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"rinviato"* ]]
+}

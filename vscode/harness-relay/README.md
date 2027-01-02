@@ -27,8 +27,25 @@ with a warning background if Claude is at 80% or more, or if there is a blocking
 
 Commands: `harnessRelay.refresh`, `openPlan`, `openHandoff`, `openBrief`, `checkRemote`, `openMap`, `openTask`, `openUsage`, `openTaskMap`.
 Settings: `harnessRelay.repository` (absolute path; empty = first workspace folder),
-`harnessRelay.refreshSeconds` (default 30, minimum 10). It also refreshes when
-`PLAN.md` changes.
+`harnessRelay.refreshSeconds` (default 30, minimum 10). It also refreshes, at most every 2 s, when
+the plan, sessions, locks, relay state, quota files or sub-agent transcripts change.
+
+## Now: who is doing what
+
+The top of the view answers that without asking in chat:
+
+- **Working now**: Claude Code sub-agents (they register nothing, so they are read from
+  `~/.claude/projects/<repo>/*/subagents/`: description, model, last tool name and write time only, never
+  message content), relay processes, test suites running in any worktree (from `/proc`: runner and folder
+  name only, never the command line) and claims of live sessions with no agent seen.
+- **Needs attention**: tasks handed to Copilot or Antigravity with nobody on them (including a Copilot run
+  stopped by a denied command), stopped tasks, leftover claims of expired sessions.
+- **Just finished** sub-agents (last 30 minutes), tasks on hold (`rinviato` in the plan) and the engines:
+  quota per Antigravity model group, or «sign-in needed» with the command.
+
+A task someone is working on is never listed as ready. A sub-agent that has not written for 30 minutes is
+dropped; one silent for 90 seconds is «waiting» (long command or model). Workflow sub-agents (nested
+folders) are not read.
 
 ## Agent map
 
@@ -64,7 +81,7 @@ the warning of `agents-coord status`. Edges are animated for work in progress (d
 `prefers-reduced-motion`) and static for review. The map has `role="img"`, `aria-label` and
 an equivalent text list below it.
 
-Limits: sub-agents internal to a session are not visible (they register nothing); the
+Limits: the
 Antigravity process does not declare its task, which is inferred from the plan; task duration is
 that of the lock (file modification time).
 

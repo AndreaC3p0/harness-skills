@@ -656,6 +656,19 @@ def agy_binary():
             or str(Path.home() / ".gemini" / "bin" / "agy"))
 
 
+AGY_LOGIN_RE = re.compile(r"not (?:logged|signed) ?in|(?:log|sign)[ -]?in required|please (?:log|sign) ?in"
+                          r"|unauthenticated|not authenticated|authentication (?:required|failed)", re.I)
+
+
+def agy_problem():
+    """Testo per l'utente quando l'ultimo `agy usage` e' fallito, o None."""
+    c = read_json(gstate() / "usage-agy.json", None)
+    err = c.get("error") if isinstance(c, dict) else None
+    if err == "login":
+        return "serve il login: esegui `agy` e accedi"
+    return "`agy usage` fallisce (se chiede l'accesso esegui `agy`)" if err else None
+
+
 def agy_fetch():
     """Dati di `agy usage --json` (cache 5 minuti) o None se il comando fallisce."""
     cache = gstate() / "usage-agy.json"
@@ -666,7 +679,7 @@ def agy_fetch():
         if age < (ttl if c.get("data") is not None else min(ttl, 60)):
             return c.get("data")
     data = None
-    rc, out, _ = run([agy_binary(), "usage", "--json"], timeout=60)
+    rc, out, err = run([agy_binary(), "usage", "--json"], timeout=60)
     if rc == 0:
         try:
             d = json.loads(out)["command"]["data"]
@@ -674,8 +687,11 @@ def agy_fetch():
                 data = d
         except (ValueError, KeyError, TypeError):
             data = None
+    rec = {"ts": now(), "data": data}
+    if data is None:  # perche' e' fallito, senza conservare l'output (puo' contenere dati dell'account)
+        rec["error"] = "login" if AGY_LOGIN_RE.search(out + "\n" + err) else "failed"
     try:
-        write_atomic(cache, json.dumps({"ts": now(), "data": data}))
+        write_atomic(cache, json.dumps(rec))
     except OSError:
         pass
     return data
@@ -687,6 +703,7 @@ def agy_status(cfg):
     res = {"state": "unknown", "min_remaining": None, "reset": None, "detail": "non disponibile",
            "windows": {}, "resets": {}}
     if not isinstance(data, dict):
+        res["detail"] = agy_problem() or res["detail"]
         return res
     low = num(cfg.get("agy_low_remaining"), 0.15)
     want = cfg.get("agy_group")
@@ -725,6 +742,29 @@ def agy_group_of(model, data):
         if isinstance(g, dict) and family and family in (str(g.get("name")) + " " + str(g.get("description"))).lower():
             return g.get("name")
     return None
+
+
+def recheck_agy_marks(log):
+    """Toglie le marche di quota esaurita di Antigravity smentite da `agy usage` (p.es. dopo un login):
+    il gruppo del modello ha quota in tutte le finestre attive e la marca ha piu' di 10 minuti."""
+    c = read_json(gstate() / "usage-agy.json", None)
+    data = c.get("data") if isinstance(c, dict) else None
+    if not isinstance(data, dict) or now() - num(c.get("ts"), 0) > 600:
+        return
+    base = os.environ.get("XDG_STATE_HOME") or os.path.join(Path.home(), ".local", "state")
+    for mark in (Path(base) / "harness-skills" / "quota").glob("antigravity__*"):
+        model = mark.name.split("__", 1)[1]
+        group = agy_group_of(model, data)
+        left = [num(b.get("remaining_fraction")) for g in data.get("groups") or [] if g.get("name") == group
+                for b in g.get("buckets") or [] if not b.get("disabled")]
+        try:
+            if num(mark.read_text().strip(), 0) - now() > 86400:  # messa apposta per giorni: resta
+                continue
+            if left and all(v is not None and v > 0 for v in left) and now() - mark.stat().st_mtime > 600:
+                mark.unlink()
+                log("quota di %s (antigravity) di nuovo disponibile secondo `agy usage`: marca tolta" % model)
+        except OSError:
+            pass
 
 
 def read_sessions(common):
@@ -1157,7 +1197,10 @@ def fmt_engine(name, e):
                           "unknown": "quota sconosciuta", "off": "disattivato"}.get(e.get("state"), "?"))
     if e.get("state") in DOWN_STATES and e.get("reset_at"):
         s += " fino alle %s" % fmt_time(e["reset_at"])
-    if e.get("cap") and any(v is not None for v in e["cap"]):
+    problem = agy_problem() if name == "antigravity" and e.get("state") == "unknown" else None
+    if problem:  # la capacita' zero di uno stato sconosciuto non e' una misura
+        s += " (%s)" % problem
+    elif e.get("cap") and any(v is not None for v in e["cap"]):
         s += " (%s)" % fmt_cap(e["cap"])
     return s
 
@@ -1744,12 +1787,17 @@ COPILOT_PROMPT = (
     "quelli chiesti dal brief; nella sandbox non c'e' Docker, quindi per ogni test che non puoi eseguire "
     "rileggi template, query e dati che usa e verifica a mano che ogni asserzione sia vera, poi dichiaralo "
     "nell'handoff. Non cancellare test che verificano comportamenti che restano: spostali o adattali. "
-    "Per rimuovere file usa git rm (rm non e' consentito).")
+    "Per rimuovere file usa git rm (rm non e' consentito). Non anteporre mai «rtk» ai comandi, anche se "
+    "le tue istruzioni globali lo chiedono: qui il permesso verrebbe negato e la sessione finirebbe; scrivi "
+    "direttamente «agents-coord …», «git …», «uv …».")
 # v2.4.0: ":*" copre anche i sottocomandi ("shell(git)" approvava solo `git` senza argomenti).
 # Non e' un confine di sicurezza (un interprete consentito aggira i divieti): in modalita'
 # omniroute il confine e' la sandbox di copilot_sandbox().
 COPILOT_TOOLS = ["write", "shell(git:*)", "shell(agents-coord:*)", "shell(agents-relay:*)", "shell(uv:*)",
                  "shell(make:*)", "shell(gitleaks:*)", "shell(ls:*)", "shell(cat:*)", "shell(grep:*)"]
+# Copilot CLI 1.0.129 riconosce il sottocomando solo per git, gh, uv e simili: un comando scritto come
+# `rtk agents-coord` vale come `rtk` e nessuna voce `shell(rtk X:*)` lo approva (provato). Per questo il
+# prompt vieta il prefisso; con il prompt corretto anche i comandi riscritti dall'hook passano.
 # v2.19.0: l'hook ~/.copilot/hooks/rtk-rewrite.json (`rtk hook copilot`) riscrive i comandi con il prefisso
 # `rtk`: senza queste varianti ogni comando era negato e la sessione terminava subito. Solo gli stessi
 # comandi gia' consentiti; mai `shell(rtk:*)` generico, e `rtk bypass`/`rtk proxy` (comandi arbitrari) negati.
@@ -1911,12 +1959,15 @@ def branches_empty(repo, cfg, task):
     return bool(bs) and all(branch_ahead(repo, cfg, b) == 0 for b in bs)
 
 
+HELD_STATES = ("rinviato", "deferred")
+
+
 def pending_reviews(repo, cfg, rows):
     """v2.12.0: lavoro concluso in un branch e non ancora integrato: il PLAN del branch segna il
     task ``review`` o ``done`` mentre sul principale non e' ``done``. [(task, branch, sha)]"""
     out = []
     for r in rows:
-        if r["stato"] in ("done", "in-progress"):  # in corso sul principale: qualcuno ci lavora
+        if r["stato"] in ("done", "in-progress") + HELD_STATES:  # in corso sul principale: qualcuno ci lavora
             continue
         for b in task_branches(repo, r["id"]):
             if branch_ahead(repo, cfg, b) == 0:
@@ -2152,6 +2203,30 @@ def release_dead_copilot_sessions(ctx):
         ctx.log("sessione di Copilot orfana chiusa: %s (%s)" % (path.name, "ok" if rc == 0 else "errore %d" % rc))
 
 
+COPILOT_DENIED_RE = re.compile(r"Permission denied because no interactive|no one to approve shell command")
+COPILOT_NOCHANGE_RE = re.compile(r"^Changes\s+\+0 -0", re.MULTILINE)
+
+
+def copilot_check_denied(ctx):
+    """Una sessione finita su un comando negato e senza modifiche fallirebbe allo stesso modo a ogni
+    rilancio: il task si ferma (come con `stop`) finche' `restart` non lo riabilita."""
+    st = ctx.st
+    seen = st.get("copilot_checked") or {}
+    for task, name in (st.get("copilot_logs") or {}).items():
+        if seen.get(task) == name or pid_alive((st.get("copilot_pids") or {}).get(task)):
+            continue
+        try:
+            tail = (Path(ctx.relay) / name).read_text(encoding="utf-8", errors="replace")[-8192:]
+        except OSError:
+            continue
+        seen[task] = name
+        if COPILOT_DENIED_RE.search(tail) and COPILOT_NOCHANGE_RE.search(tail):
+            st["stopped"] = dict(stopped_tasks(st), **{task: now()})
+            ctx.log("Copilot: comando negato senza alcuna modifica (task %s, log %s): non rilanciato; "
+                    "correggi i permessi e poi `agents-relay restart %s`" % (task, name, task), notify=True)
+    st["copilot_checked"] = seen
+
+
 def native_first(ctx, row, tier):
     """v2.16.0: con provider ``auto`` e OmniRoute installato, Copilot prova prima i modelli nativi
     del suo piano se la tabella ne ha per il tier e il task e' di effort S (il piano Free non
@@ -2268,7 +2343,10 @@ def _launch_copilot_task(ctx, row, model, omni, fallback, skipped):
 def maybe_wake_copilot(ctx, sig):
     """v2.3.0: avvia `copilot -p` su un task S se ha quota; come agy, solo fuori da systemd."""
     cfg, st = ctx.cfg, ctx.st
-    if cfg.get("wake_copilot") != "1" or os.environ.get("INVOCATION_ID") or pid_alive(st.get("copilot_pid")):
+    if cfg.get("wake_copilot") != "1" or os.environ.get("INVOCATION_ID"):
+        return
+    copilot_check_denied(ctx)
+    if pid_alive(st.get("copilot_pid")):
         return
     omni = copilot_mode(cfg) == "omniroute"
     switched = copilot_session_end(ctx) if omni else False
@@ -2299,8 +2377,11 @@ def gather(ctx):
     hb = None if age is None else now() - age
     if age is None:
         age = now() - ctx.st["since"]
+    agy = agy_status(ctx.cfg)
+    if not ctx.dry:
+        recheck_agy_marks(ctx.log)
     return {"usage": read_claude_usage(ctx.cfg, fetch=True), "exhausted": scan_transcripts(),
-            "agy": agy_status(ctx.cfg), "alive": alive, "claude_age": age, "claude_hb": hb,
+            "agy": agy, "alive": alive, "claude_age": age, "claude_hb": hb,
             "copilot": copilot_status(ctx)}
 
 
@@ -3362,6 +3443,9 @@ def cmd_start(argv):
             return 1
         if row["stato"] == "done":
             print("agents-relay: task %s gia' concluso" % task, file=sys.stderr)
+            return 1
+        if row["stato"] in HELD_STATES:
+            print("agents-relay: task %s rinviato: rimettilo in todo nel PLAN per avviarlo" % task, file=sys.stderr)
             return 1
         if task_procs(ctx, task):
             print("agents-relay: task %s gia' in esecuzione" % task, file=sys.stderr)
