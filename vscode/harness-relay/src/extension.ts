@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { briefPath } from "./core/collect";
+import { watchTargets } from "./core/watch";
 import { registerTaskCommands } from "./taskmenu";
 import { StatusView } from "./view";
 
@@ -53,28 +54,30 @@ export function activate(ctx: vscode.ExtensionContext): void {
   watcher.onDidDelete(() => void view.refresh());
   ctx.subscriptions.push(watcher);
 
-  // Agent state changes: sessions, locks, relay state and log (in <git-common-dir>/agents).
-  let debounce: NodeJS.Timeout | undefined;
+  // Agent state changes: sessions, locks, relay, quotas and sub-agent transcripts. Throttled, not
+  // debounced: transcripts are written continuously and a debounce would never fire.
+  let pending: NodeJS.Timeout | undefined;
   const soon = (): void => {
-    if (debounce) clearTimeout(debounce);
-    debounce = setTimeout(() => void view.refresh(), 1000);
+    pending ??= setTimeout(() => { pending = undefined; void view.refresh(); }, 2000);
   };
-  let stateWatcher: vscode.FileSystemWatcher | undefined;
+  let stateWatchers: vscode.Disposable[] = [];
   let watched: string | null = null;
+  const drop = (): void => { stateWatchers.forEach((w) => w.dispose()); stateWatchers = []; };
   view.onSnapshot = (common) => {
     if (common === watched) return;
     watched = common;
-    stateWatcher?.dispose();
-    stateWatcher = undefined;
+    drop();
     if (!common) return;
-    const w = vscode.workspace.createFileSystemWatcher(
-      new vscode.RelativePattern(vscode.Uri.file(path.join(common, "agents")), "{sessions/*,locks/*,merge.lock,relay/state.json,relay/log}"));
-    w.onDidChange(soon);
-    w.onDidCreate(soon);
-    w.onDidDelete(soon);
-    stateWatcher = w;
+    for (const [dir, pattern] of watchTargets(common)) {
+      // outside the workspace only «**» patterns are recursive: one watcher per folder
+      const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(dir), pattern));
+      w.onDidChange(soon);
+      w.onDidCreate(soon);
+      w.onDidDelete(soon);
+      stateWatchers.push(w);
+    }
   };
-  ctx.subscriptions.push({ dispose: () => { stateWatcher?.dispose(); if (debounce) clearTimeout(debounce); } });
+  ctx.subscriptions.push({ dispose: () => { drop(); if (pending) clearTimeout(pending); } });
 
   let timer: NodeJS.Timeout | undefined;
   const schedule = (): void => {

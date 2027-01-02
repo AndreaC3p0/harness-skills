@@ -13,6 +13,7 @@ export class StatusView implements vscode.WebviewViewProvider {
   private check: RemoteCheck | null = null;
   private checking = false;
   private busy = false;
+  private again = false;
   private panel?: vscode.WebviewPanel;
   private mapTab: "map" | "flow" = "map";
   private usagePanel?: vscode.WebviewPanel;
@@ -133,7 +134,7 @@ export class StatusView implements vscode.WebviewViewProvider {
 
   /** Refresh: if one is in progress, skip. */
   async refresh(): Promise<void> {
-    if (this.busy) return;
+    if (this.busy) { this.again = true; return; }
     this.busy = true;
     try {
       this.snap = await collect(this.repoDir());
@@ -142,6 +143,8 @@ export class StatusView implements vscode.WebviewViewProvider {
       void this.refreshUsage();
     } finally {
       this.busy = false;
+      // a change arrived while collecting: do not lose it
+      if (this.again) { this.again = false; void this.refresh(); }
     }
   }
 

@@ -50,6 +50,17 @@ export function parsePlan(text: string): PlanTask[] {
   return tasks;
 }
 
+/** Ids of the rows on hold (`rinviato`/`deferred`): nobody takes them. */
+export function parseDeferred(text: string): string[] {
+  const out: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim().startsWith("|")) continue;
+    const [id, state] = splitCells(line);
+    if (ID.test(id ?? "") && /^(rinviato|deferred)$/i.test(state ?? "")) out.push(id);
+  }
+  return out;
+}
+
 export function summarizePlan(tasks: PlanTask[]): PlanSummary {
   const state = new Map(tasks.map((t) => [t.id, t.state]));
   const counts: Record<TaskState, number> = { todo: 0, "in-progress": 0, review: 0, done: 0 };

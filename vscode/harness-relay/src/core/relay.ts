@@ -146,8 +146,8 @@ function pidOf(v: unknown): number | null {
   return typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null;
 }
 
-/** Processes recorded in the relay's `state.json`; `alive` says whether the pid still exists. */
-export function parseRelayProcs(text: string, pidAlive: (pid: number) => boolean): RelayProc[] {
+/** Processes recorded in the relay's `state.json`, one per task; `alive` says whether they still run. */
+export function parseRelayProcs(text: string, pidAlive: (pid: number, harness: string) => boolean): RelayProc[] {
   let o: unknown;
   try {
     o = JSON.parse(text);
@@ -156,18 +156,25 @@ export function parseRelayProcs(text: string, pidAlive: (pid: number) => boolean
   }
   if (typeof o !== "object" || o === null || Array.isArray(o)) return [];
   const st = o as Record<string, unknown>;
+  const obj = (v: unknown): Record<string, unknown> =>
+    (typeof v === "object" && v !== null && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
+  const last = obj(st.copilot_last);
   const out: RelayProc[] = [];
-  const agy = pidOf(st.agy_pid);
-  if (agy !== null) {
-    out.push({ harness: "antigravity", pid: agy, alive: pidAlive(agy), since: n(st.last_agy_wake), model: "", task: "" });
-  }
-  const cop = pidOf(st.copilot_pid);
-  if (cop !== null) {
-    const last = (typeof st.copilot_last === "object" && st.copilot_last !== null ? st.copilot_last : {}) as Record<string, unknown>;
-    out.push({
-      harness: "copilot", pid: cop, alive: pidAlive(cop), since: n(st.last_copilot_wake),
-      model: s(last.model), task: s(last.task),
-    });
+  for (const [harness, prefix, wake] of [["antigravity", "agy", "last_agy_wake"], ["copilot", "copilot", "last_copilot_wake"]] as const) {
+    const byTask = new Map<number, string>();
+    for (const [task, v] of Object.entries(obj(st[`${prefix}_pids`]))) {
+      const pid = pidOf(v);
+      if (pid !== null) byTask.set(pid, isValidTaskId(task) ? task : "");
+    }
+    const single = pidOf(st[`${prefix}_pid`]);
+    if (single !== null && !byTask.has(single)) byTask.set(single, "");
+    for (const [pid, task] of byTask) {
+      const mine = harness === "copilot" && (!last.task || !task || last.task === task);
+      out.push({
+        harness, pid, alive: pidAlive(pid, harness), since: n(st[wake]),
+        model: mine ? s(last.model) : "", task: task || (mine ? s(last.task) : ""),
+      });
+    }
   }
   return out;
 }

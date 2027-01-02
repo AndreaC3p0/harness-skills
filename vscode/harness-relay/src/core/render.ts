@@ -7,6 +7,7 @@ import type { UsageData } from "./usagecollect";
 import { buildTaskMap } from "./taskmap";
 import { renderTaskMapBody, TASKMAP_CSS, TASKMAP_SCRIPT } from "./taskmapsvg";
 import { renderUsageBody, renderUsageCompact, USAGE_CSS } from "./usagesvg";
+import { buildNow, engineLines, type NowRow } from "./now";
 import { computeWaits } from "./waits";
 import { escapeHtml as e, formatRelative, formatTime, truncate } from "./util";
 
@@ -49,9 +50,11 @@ export function statusBar(s: Snapshot, check: RemoteCheck | null = null): { text
   const holder = s.relay.ok
     ? s.relay.value.kind === "ok" ? s.relay.value.status.holder : s.relay.value.kind === "inactive" ? "relay off" : "relay ?"
     : "relay ?";
-  const text = `$(pulse) Claude used ${claude === null ? "?" : Math.round(claude) + "%"} · AG remaining ${agy === null ? "?" : Math.round(agy) + "%"} · ${holder}`;
+  const n = buildNow(s);
+  const doing = `${n.working.length} working${n.attention.length ? ` · ${n.attention.length} to check` : ""}`;
+  const text = `$(pulse) ${doing} · Claude used ${claude === null ? "?" : Math.round(claude) + "%"} · AG remaining ${agy === null ? "?" : Math.round(agy) + "%"} · ${holder}`;
   const waits = computeWaits(s, check);
-  const lines = q.map((x) => `${x.label}: ${x.pct === null ? "n/a" : Math.round(x.pct) + "%"}${x.reset ? ` (resets ${formatTime(x.reset)}, ${formatRelative(x.reset, s.now)})` : ""}`);
+  const lines = n.working.map((r) => `${r.task || "-"} ${r.title} — ${r.who}`).concat(q.map((x) => `${x.label}: ${x.pct === null ? "n/a" : Math.round(x.pct) + "%"}${x.reset ? ` (resets ${formatTime(x.reset)}, ${formatRelative(x.reset, s.now)})` : ""}`));
   for (const w of waits) lines.push(`Waiting: ${w.text}`);
   const warn = (claude !== null && claude >= 80) || waits.some((w) => w.blocking);
   return { text, tooltip: lines.join("\n"), warn };
@@ -84,6 +87,27 @@ function taskRow(t: PlanTask, s: Snapshot, extra = ""): string {
   return `<li title="${e(t.description)}"><b>${e(t.id)}</b> ${e(t.harness)} <span class="dim">${e(t.tier)}</span>${extra}${brief}<br><span class="dim">${e(truncate(t.description, 160))}</span></li>`;
 }
 
+const NOW_MARK = { running: "▶ working", quiet: "… waiting", finished: "✓ finished", attention: "! attention" } as const;
+
+function nowRow(r: NowRow, now: number): string {
+  const since = r.since !== null && r.since <= now && r.state !== "finished" ? formatRelative(r.since, now).replace(" ago", "") : "";
+  return `<li class="now ${r.state}"><div class="row"><span>${r.task ? `<b>${e(r.task)}</b> ` : ""}${e(r.title)}</span>` +
+    `<span class="mark">${NOW_MARK[r.state]}</span></div><div class="dim">${e(r.who)}${since && since !== "now" ? ` · for ${e(since)}` : ""}</div>` +
+    (r.detail ? `<div class="dim">${e(r.detail)}</div>` : "") + `</li>`;
+}
+
+/** The first thing seen: who is doing what, what needs the owner, and which engines can work. */
+export function renderNow(s: Snapshot): string {
+  const m = buildNow(s);
+  const list = (rows: NowRow[]) => `<ul class="nowlist">${rows.map((r) => nowRow(r, s.now)).join("")}</ul>`;
+  let out = sec(`Working now (${m.working.length})`, m.working.length ? list(m.working) : `<p class="dim">nobody is working right now</p>`);
+  if (m.attention.length) out += sec(`Needs attention (${m.attention.length})`, list(m.attention));
+  if (m.finished.length) out += `<details><summary>Just finished (${m.finished.length})</summary>${list(m.finished)}</details>`;
+  if (m.deferred.length) out += `<p class="dim">On hold: ${e(m.deferred.join(", "))}</p>`;
+  return out + sec("Engines", `<ul class="nowlist">${engineLines(s).map((x) =>
+    `<li class="eng ${x.state}"><b>${e(x.name)}</b> <span class="mark">${e(x.state === "unknown" ? "not available" : x.state)}</span><div class="dim">${e(x.text)}</div></li>`).join("")}</ul>`);
+}
+
 export function renderBody(s: Snapshot, ctx: RenderCtx): string {
   const parts: string[] = [];
   // Shared project indicator
@@ -91,6 +115,7 @@ export function renderBody(s: Snapshot, ctx: RenderCtx): string {
     const sh = s.remote.value.sharing;
     parts.push(`<div class="banner ${sh.shared ? "shared" : ""}"><b>${sh.shared ? "Shared project" : "Personal project"}</b> <span class="dim">(${e(sh.reason)})</span></div>`);
   }
+  parts.push(renderNow(s));
   parts.push(sec("Map", renderMap(s, true) + `<p><button data-cmd="openMap">Open the agent map</button> <button data-cmd="openFlow">Rules &amp; Models Flow</button> <button data-cmd="openTaskMap">Task map</button></p>`));
   parts.push(sec("Usage", renderUsageCompact(ctx.usage?.data ?? null, ctx.usage?.error ?? null)));
   const waits = computeWaits(s, ctx.check);
@@ -135,8 +160,11 @@ export function renderBody(s: Snapshot, ctx: RenderCtx): string {
     );
     const branchReview = p.ready.filter((t) => reviewIds.has(t.id));
     const reviewAll = [...p.review, ...branchReview];
-    const readyInfo = parallelReady(p, reviewIds);
-    const batch = disjointParallelBatch(p, reviewIds);
+    // a task someone is working on is not «ready», whatever the main plan still says
+    const busy = buildNow(s).busy;
+    const free = { ...p, ready: p.ready.filter((t) => !busy.has(t.id)), inProgress: [...p.inProgress, ...p.ready.filter((t) => busy.has(t.id))] };
+    const readyInfo = parallelReady(free, reviewIds);
+    const batch = disjointParallelBatch(free, reviewIds);
     const readyList = readyInfo.length
       ? `<h3>Ready${batch.length >= 2 ? ` <button class="ic" data-cmd="startParallel" title="Start ${batch.length} disjoint tasks in parallel">&#9654;&#9654; Start in parallel (${batch.length})</button>` : ""}</h3><ul>` +
         readyInfo.map(({ task, conflictsWith, parallelizable }) => {
@@ -147,7 +175,7 @@ export function renderBody(s: Snapshot, ctx: RenderCtx): string {
           return taskRow(task, s, badge + play);
         }).join("") + `</ul>`
       : "";
-    tasks += list("In progress", p.inProgress) + list("In review", reviewAll) + readyList;
+    tasks += list("In progress", free.inProgress) + list("In review", reviewAll) + readyList;
     if (p.blocked.length) {
       tasks += `<h3>Waiting for dependencies</h3><ul>${p.blocked.map((b) => taskRow(b.task, s, ` <span class="dim">waiting for ${e(b.waiting.join(", "))}</span>`)).join("")}</ul>`;
     }
@@ -203,6 +231,9 @@ export function renderBody(s: Snapshot, ctx: RenderCtx): string {
 export const CSS = `body{font-family:var(--vscode-font-family);font-size:var(--vscode-font-size);color:var(--vscode-foreground);padding:0 8px 16px}
 h2{font-size:11px;text-transform:uppercase;letter-spacing:.05em;margin:14px 0 4px;color:var(--vscode-sideBarSectionHeader-foreground)}
 h3{font-size:12px;margin:8px 0 2px}ul{margin:2px 0;padding-left:16px}li{margin:3px 0}p{margin:3px 0}
+.nowlist{list-style:none;padding:0}.now,.eng{border-left:3px solid var(--vscode-widget-border,#555);padding:2px 0 2px 6px;margin:5px 0;overflow-wrap:anywhere}
+.now.running,.eng.ok{border-left-color:var(--vscode-charts-green,#3a3)}.now.attention,.eng.low{border-left-color:var(--vscode-charts-orange,#e90)}
+.eng.exhausted{border-left-color:var(--vscode-charts-red,#d33)}.now.quiet{border-left-color:var(--vscode-charts-blue,#38f)}.mark{white-space:nowrap;font-size:11px}.now .row>span:first-child{min-width:0}
 .dim{color:var(--vscode-descriptionForeground)}.row{display:flex;justify-content:space-between;gap:8px}
 .bar{display:block;margin:2px 0 6px}.track{fill:var(--vscode-editorWidget-border,#444)}
 .fill{fill:var(--vscode-charts-green,#3a3)}.fill.warn{fill:var(--vscode-charts-red,#d33)}

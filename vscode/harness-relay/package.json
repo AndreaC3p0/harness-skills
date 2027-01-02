@@ -2,7 +2,7 @@
   "name": "harness-relay",
   "displayName": "Harness Relay",
   "description": "Read-only status of the harness-skills rules mechanism: quotas, relay, sessions, tasks and locks.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "publisher": "harness-skills",
   "private": true,
   "license": "Apache-2.0",

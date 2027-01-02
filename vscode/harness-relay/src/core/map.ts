@@ -1,6 +1,7 @@
 // Agent map: three-column graph (engines, sessions and processes, tasks) from the Snapshot.
 // Pure module: no access to files, processes or vscode.
 import type { Snapshot } from "./collect";
+import { buildNow, engineLines } from "./now";
 import type { PlanTask } from "./plan";
 import { truncate } from "./util";
 
@@ -111,6 +112,8 @@ export function buildMap(s: Snapshot): AgentMap {
     const id = normHarness(x.harness);
     if (id && !engines.some((e) => e.id === id)) engines.push({ id, name: truncate(x.harness, 24) });
   }
+  const subs = (s.subagents ?? []).filter((a) => a.state !== "finished");
+  const busy = buildNow(s).busy;
   const engIdx = new Map(engines.map((e, i) => [e.id, i]));
 
   const nodes: MapNode[] = [];
@@ -123,6 +126,7 @@ export function buildMap(s: Snapshot): AgentMap {
 
   for (const en of engines) {
     const q = engineQuota(s, en.id);
+    if (en.id === "antigravity" && s.agy?.error) q.note = engineLines(s)[1].text;
     const model = sessions.find((x) => normHarness(x.harness) === en.id && x.model && x.model !== "?")?.model
       ?? procs.find((p) => p.harness === en.id && p.model)?.model ?? "";
     const isHolder = holder === en.id;
@@ -151,9 +155,24 @@ export function buildMap(s: Snapshot): AgentMap {
     };
     mid.push({ n, engId: eng, eng: engIdx.get(eng) ?? 99, order: 0 });
   }
-  for (const p of procs) {
+  for (const a of subs) {
     const n: MapNode = {
-      id: `p:${p.harness}`, col: 1, kind: "process", label: `${p.harness} (relay)`,
+      id: `a:${a.id}`, col: 1, kind: "session", label: `sub-agent ${a.task || a.title}`,
+      sub: [a.model.replace(/^claude-/, ""), a.state === "quiet" ? "waiting" : a.tool].filter(Boolean).join(" · "), state: "active",
+      title: [a.title, `Claude Code sub-agent`, a.model ? `model ${a.model}` : "", a.tool ? `last tool ${a.tool}` : "",
+        `last activity ${formatDuration(s.now - a.last)} ago`].filter(Boolean).join("\n"),
+      since: a.started,
+    };
+    mid.push({ n, engId: "claude-code", eng: engIdx.get("claude-code") ?? 99, order: 0 });
+  }
+  const seenProc = new Set<string>();
+  const procId = new Map<number, string>();
+  for (const p of procs) {
+    const id = seenProc.has(p.harness) ? `p:${p.harness}:${p.pid}` : `p:${p.harness}`;
+    seenProc.add(p.harness);
+    procId.set(p.pid, id);
+    const n: MapNode = {
+      id, col: 1, kind: "process", label: `${p.harness} (relay)`,
       sub: [`pid ${p.pid}`, p.model, p.task].filter(Boolean).join(" · "), state: "active",
       title: [`Process launched by the relay (${p.harness})`, `pid ${p.pid}`, p.model ? `model ${p.model}` : "",
         p.task ? `task ${p.task}` : ""].filter(Boolean).join("\n"),
@@ -182,7 +201,8 @@ export function buildMap(s: Snapshot): AgentMap {
     const others = [...plan.ready, ...plan.blocked.map((b) => b.task)];
     for (const t of others) {
       const lock = lockOf.get(t.id);
-      if (procs.some((p) => p.task === t.id)
+      if (busy.has(t.id)
+        || procs.some((p) => p.task === t.id)
         || sessions.some((x) => x.branch.startsWith("agent/") && lastSeg(x.branch) === t.id)
         || (lock && lock.active && nodeById.has(`s:${lock.session}`))) {
         tasks.push(t);
@@ -198,7 +218,11 @@ export function buildMap(s: Snapshot): AgentMap {
     let from: string | null = null;
     let inferred = false;
     let how = "";
-    if (lock && lock.active && nodeById.has(`s:${lock.session}`)) {
+    const agent = subs.find((a) => a.task === t.id);
+    if (agent) {
+      from = `a:${agent.id}`;
+      how = "sub-agent";
+    } else if (lock && lock.active && nodeById.has(`s:${lock.session}`)) {
       from = `s:${lock.session}`;
       how = "lock";
     } else {
@@ -207,11 +231,11 @@ export function buildMap(s: Snapshot): AgentMap {
         from = `s:${bySession.id}`;
         how = "branch";
       } else if (procs.some((p) => p.task === t.id)) {
-        from = `p:${procs.find((p) => p.task === t.id)!.harness}`;
+        from = procId.get(procs.find((p) => p.task === t.id)!.pid)!;
         how = "processo";
       } else if (eng && engIdx.has(eng)) {
         const proc = procs.find((p) => p.harness === eng);
-        if (proc) from = `p:${proc.harness}`;
+        if (proc) from = procId.get(proc.pid)!;
         else if (sessions.some((x) => normHarness(x.harness) === eng)) from = `e:${eng}`;
         if (from) {
           inferred = true;

@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { copilotRateLimited, lastLogLines, LogLine, parseEffort } from "./log";
 import { EVENTS_TAIL, logCounts, readTailText } from "./logs";
-import { parsePlan, PlanSummary, summarizePlan } from "./plan";
+import { parseDeferred, parsePlan, PlanSummary, summarizePlan } from "./plan";
 import { parseQuotaSign, QuotaSign } from "./quota";
 import {
   classifySharing, isValidRemoteName, LsRemote, otherAuthors, OtherAuthor, parseGitLog,
@@ -22,6 +22,8 @@ import {
   RelayProc,
 } from "./relay";
 import { isSessionActive, parseSession, processExists, Session } from "./sessions";
+import { collectSubagents, SubAgent } from "./subagents";
+import { findTestRuns, parseWorktrees, TestRun } from "./testruns";
 import { fail, isValidTaskId, ok, Result } from "./util";
 
 const MAX_READ = 1024 * 1024;
@@ -67,6 +69,36 @@ export interface Snapshot {
   log: Result<LogLine[]>;
   rulesVersion: Result<string>;
   remote: Result<RemoteInfo>;
+  subagents?: SubAgent[];
+  testRuns?: TestRun[];
+  deferred?: string[]; // plan rows on hold
+  agy?: AgyState | null;
+  copilotRuns?: Record<string, { at: number; denied: boolean }>; // last relay run per task
+}
+
+export interface AgyState {
+  error: "" | "login" | "failed";
+  groups: { name: string; remaining: number; reset: number | null }[];
+}
+
+/** `usage-agy.json` of the relay: why `agy usage` failed, or the worst window of each model group. */
+export function parseAgyUsage(text: string): AgyState | null {
+  try {
+    const o = JSON.parse(text);
+    if (!o.data) return { error: o.error === "login" ? "login" : "failed", groups: [] };
+    const groups: AgyState["groups"] = [];
+    for (const g of o.data.groups ?? []) {
+      const on = (g.buckets ?? []).filter((b: { disabled?: unknown; remaining_fraction?: unknown }) =>
+        !b.disabled && typeof b.remaining_fraction === "number");
+      if (!on.length || typeof g.name !== "string") continue;
+      const worst = on.reduce((a: { remaining_fraction: number }, b: { remaining_fraction: number }) => (b.remaining_fraction < a.remaining_fraction ? b : a));
+      const reset = Date.parse(worst.reset_time) / 1000;
+      groups.push({ name: g.name.slice(0, 40), remaining: worst.remaining_fraction, reset: Number.isFinite(reset) ? reset : null });
+    }
+    return { error: "", groups };
+  } catch {
+    return null;
+  }
 }
 
 /** Reads a text file, at most 1 MB; null if absent. */
@@ -155,12 +187,18 @@ export async function collect(repoDir: string, nowSec = Date.now() / 1000): Prom
     }
     return out;
   });
+  try {
+    const t = readSmall(path.join(stateRelay, "usage-agy.json"));
+    snap.agy = t === null ? null : parseAgyUsage(t);
+  } catch { /* unreadable: quota from the relay only */ }
   snap.quotaSigns = tryRead(() => {
     const dir = path.join(xdgState, "harness-skills", "quota");
     const out: QuotaSign[] = [];
     for (const name of listDir(dir)) {
       const t = readSmall(path.join(dir, name));
-      const q = t === null ? null : parseQuotaSign(name, t, nowSec);
+      // a mark set before the last boot no longer counts (same rule as agents-coord)
+      const old = t !== null && fs.statSync(path.join(dir, name)).mtimeMs / 1000 < nowSec - os.uptime() - (nowSec - Date.now() / 1000) - 1;
+      const q = t === null || old ? null : parseQuotaSign(name, t, nowSec);
       if (q) out.push(q);
     }
     return out.sort((a, b) => a.until - b.until);
@@ -186,15 +224,24 @@ export async function collect(repoDir: string, nowSec = Date.now() / 1000): Prom
 
   snap.procs = tryRead(() => {
     const t = readSmall(path.join(S, "relay", "state.json"));
-    return t === null ? [] : parseRelayProcs(t, processExists);
+    return t === null ? [] : parseRelayProcs(t, relayProcessAlive);
   });
   try {
     const t = readSmall(path.join(S, "relay", "state.json"));
-    if (t !== null) snap.stopped = parseStopped(t);
+    if (t !== null) {
+      snap.stopped = parseStopped(t);
+      snap.copilotRuns = copilotRuns(t, path.join(S, "relay"));
+    }
   } catch { /* unreadable state: no stopped task known */ }
   try {
     snap.logs = logCounts(readTailText(path.join(S, "relay", "log"), EVENTS_TAIL)?.text ?? "");
   } catch { /* log eventi illeggibile */ }
+
+  // sub-agents and test runs: nobody registers them, so they are observed
+  const mainCheckout = path.basename(snap.common) === ".git" ? path.dirname(snap.common) : topDir;
+  snap.subagents = collectSubagents([mainCheckout, topDir], nowSec);
+  const wt = await run("git", ["worktree", "list", "--porcelain"], topDir);
+  if (!wt.failed) snap.testRuns = findTestRuns(parseWorktrees(wt.stdout));
 
   const sessionMap = new Map<string, SessionInfo>();
   snap.sessions = tryRead(() => {
@@ -239,6 +286,7 @@ export async function collect(repoDir: string, nowSec = Date.now() / 1000): Prom
   snap.plan = tryRead(() => {
     const t = readSmall(path.join(topDir, ".agents", "PLAN.md"));
     if (t === null) throw new Error("PLAN.md missing");
+    snap.deferred = parseDeferred(t);
     return summarizePlan(parsePlan(t));
   });
   if (snap.plan.ok) {
@@ -278,6 +326,30 @@ function tryRead<T>(fn: () => T): Result<T> {
   } catch (e) {
     return fail(e);
   }
+}
+
+/** Relay pids: gone, zombie, or reused by an unrelated program do not count. */
+function relayProcessAlive(pid: number, harness: string): boolean {
+  if (!processExists(pid)) return false;
+  try {
+    const cmd = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8");
+    return cmd.includes(harness === "antigravity" ? "agy" : "copilot");
+  } catch {
+    return !fs.existsSync("/proc/self"); // without /proc the pid is all we have
+  }
+}
+
+function copilotRuns(stateText: string, relayDir: string): Record<string, { at: number; denied: boolean }> {
+  const out: Record<string, { at: number; denied: boolean }> = {};
+  const logs = JSON.parse(stateText).copilot_logs ?? {};
+  for (const [task, name] of Object.entries(logs)) {
+    if (!isValidTaskId(task) || typeof name !== "string" || !/^copilot-\d{1,20}\.log$/.test(name)) continue;
+    const file = path.join(relayDir, name);
+    const tail = readTail(file, 4096);
+    if (tail === null) continue;
+    out[task] = { at: fs.statSync(file).mtimeMs / 1000, denied: /no one to approve shell command|Permission denied because no interactive/.test(tail) };
+  }
+  return out;
 }
 
 /** Path of the brief, verified inside `S/relay/tasks`; null if the id is not valid. */
